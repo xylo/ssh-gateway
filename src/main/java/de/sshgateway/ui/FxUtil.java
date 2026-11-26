@@ -51,6 +51,7 @@ final class FxUtil {
 	static Stage stage(String title, Parent root, double width, double height) {
 		val stage = new Stage();
 		stage.setTitle(title);
+		stage.getIcons().setAll(AppIcon.fxImages());
 		val scene = new Scene(root, width, height);
 		scene.getStylesheets().add(FxUtil.class.getResource("/review.css").toExternalForm());
 		stage.setScene(scene);

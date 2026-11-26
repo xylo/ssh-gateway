@@ -10,12 +10,10 @@ import de.sshgateway.server.ServerContext;
 import javafx.application.Platform;
 import lombok.val;
 
-import java.awt.Color;
 import java.awt.MenuItem;
 import java.awt.PopupMenu;
 import java.awt.SystemTray;
 import java.awt.TrayIcon;
-import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.net.InetAddress;
@@ -134,30 +132,7 @@ public final class UiMain {
 	 * @return tray icon
 	 */
 	private static TrayIcon getTrayIcon() {
-		val image = new BufferedImage(16, 16, BufferedImage.TYPE_INT_RGB);
-		val g2d = image.createGraphics();
-
-		// Background
-		g2d.setColor(new Color(45, 45, 48)); // Dark grey background
-		g2d.fillRect(0, 0, 16, 16);
-
-		// Server body
-		g2d.setColor(new Color(100, 100, 100));
-		g2d.fillRect(3, 4, 10, 8);
-
-		// Server lines (slots)
-		g2d.setColor(new Color(180, 180, 180));
-		g2d.drawLine(4, 6, 12, 6);
-		g2d.drawLine(4, 8, 12, 8);
-		g2d.drawLine(4, 10, 12, 10);
-
-		// Status indicator (SSH/Active)
-		g2d.setColor(Color.CYAN);
-		g2d.fillOval(12, 4, 2, 2);
-
-		g2d.dispose();
-
-		return new TrayIcon(image, "SSH Gateway");
+		return new TrayIcon(AppIcon.awtImage(), "SSH Gateway");
 	}
 
 	private static void handleConnection(Socket socket, String expectedToken, List<ToolDef> defs, String instructions) throws IOException {
