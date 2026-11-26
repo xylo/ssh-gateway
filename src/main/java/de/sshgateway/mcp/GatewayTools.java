@@ -10,10 +10,13 @@ import de.sshgateway.review.ReviewService;
 import de.sshgateway.review.ReviewService.CommandDecision;
 import de.sshgateway.review.ReviewService.CommandRequest;
 import de.sshgateway.review.ReviewService.EditRequest;
+import de.sshgateway.review.ReviewService.ElevationRequest;
 import de.sshgateway.review.ReviewService.OutputRequest;
 import de.sshgateway.server.ServerContext;
 import de.sshgateway.ssh.ExecResult;
 import de.sshgateway.ssh.SshConnection;
+import de.sshgateway.ssh.SshConnection.Access;
+import de.sshgateway.ssh.SshConnection.AccessMode;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
@@ -284,15 +287,42 @@ public final class GatewayTools {
 			ctx.audit().log("READ-BLOCKED", path);
 			return ToolResult.error(DENIED_MSG);
 		}
-		ctx.audit().log("READ", path);
-		val data = ctx.ssh().readFile(path, ctx.config().maxFileBytes());
+		val sudo = ctx.ssh().checkAccess(path, AccessMode.READ_FILE) == Access.DENIED;
+		if (sudo) {
+			val refused = approveElevation(ctx, "read the file", path);
+			if (refused != null) return refused;
+		}
+		ctx.audit().log(sudo ? "READ-SUDO" : "READ", path);
+		val data = sudo
+				? ctx.ssh().sudoReadFile(path, ctx.config().maxFileBytes())
+				: ctx.ssh().readFile(path, ctx.config().maxFileBytes());
 		String text;
 		try {
 			text = decodeUtf8(data);
 		} catch (CharacterCodingException e) {
 			return ToolResult.error("The file is not valid UTF-8 text (binary file?).");
 		}
-		return deliver(ctx, "Read file: " + path, text, true);
+		return deliver(ctx, "Read file" + (sudo ? " (via sudo)" : "") + ": " + path, text, true);
+	}
+
+	/**
+	 * Asks the user to approve a file operation via sudo and makes sure sudo is unlocked.
+	 *
+	 * @return null if approved and sudo is usable, otherwise the error result for Claude
+	 */
+	private ToolResult approveElevation(ServerContext ctx, String operation, String path) throws Exception {
+		ctx.audit().log("SUDO-PROPOSED", operation + ": " + path);
+		val d = review.approveElevation(new ElevationRequest(ctx.name(), ctx.config().user(), operation, path));
+		if (!d.approved()) {
+			ctx.audit().log("SUDO-REJECTED", operation + ": " + path);
+			return ToolResult.error("The SSH user lacks the permission to " + operation + " '" + path + "' and the user rejected "
+					+ "doing it via sudo on " + ctx.name() + "." + reasonSuffix(d.reason()));
+		}
+		if (!ensureSudoValidated(ctx)) {
+			ctx.audit().log("SUDO-ABORTED", operation + ": " + path);
+			return ToolResult.error("Sudo authentication was not successful or was cancelled by the user. Nothing was done.");
+		}
+		return null;
 	}
 
 	private ToolResult listDir(JsonNode a) throws Exception {
@@ -308,10 +338,15 @@ public final class GatewayTools {
 			ctx.audit().log("LIST-BLOCKED", path);
 			return ToolResult.error(DENIED_MSG);
 		}
-		ctx.audit().log("LIST", path);
+		val sudo = ctx.ssh().checkAccess(path, AccessMode.LIST_DIR) == Access.DENIED;
+		if (sudo) {
+			val refused = approveElevation(ctx, "list the directory", path);
+			if (refused != null) return refused;
+		}
+		ctx.audit().log(sudo ? "LIST-SUDO" : "LIST", path);
 		StringBuilder sb = new StringBuilder();
 		val base = path.endsWith("/") ? path : path + "/";
-		for (SshConnection.Entry e : ctx.ssh().list(path)) {
+		for (SshConnection.Entry e : sudo ? ctx.ssh().sudoList(path) : ctx.ssh().list(path)) {
 			if (e.name().equals(".") || e.name().equals("..")) continue;
 			if (ctx.policy().isDenied(base + e.name())) continue; // blocked entries remain invisible
 			sb.append(e.directory() ? "d " : "- ")
@@ -319,7 +354,7 @@ public final class GatewayTools {
 					.append("  ").append(e.directory() ? "" : e.size() + " B  ")
 					.append(Instant.ofEpochSecond(e.mtimeEpochSeconds())).append('\n');
 		}
-		return deliver(ctx, "Directory: " + path, sb.isEmpty() ? "(empty)\n" : sb.toString(), true);
+		return deliver(ctx, "Directory" + (sudo ? " (via sudo)" : "") + ": " + path, sb.isEmpty() ? "(empty)\n" : sb.toString(), true);
 	}
 
 	private ToolResult editFile(JsonNode a) throws Exception {
@@ -342,7 +377,14 @@ public final class GatewayTools {
 			return ToolResult.error(DENIED_MSG);
 		}
 
-		val before = ctx.ssh().readFile(path, ctx.config().maxFileBytes());
+		val sudoRead = ctx.ssh().checkAccess(path, AccessMode.READ_FILE) == Access.DENIED;
+		if (sudoRead) {
+			val refused = approveElevation(ctx, "read the file (to prepare an edit)", path);
+			if (refused != null) return refused;
+		}
+		val before = sudoRead
+				? ctx.ssh().sudoReadFile(path, ctx.config().maxFileBytes())
+				: ctx.ssh().readFile(path, ctx.config().maxFileBytes());
 		String oldText;
 		try {
 			oldText = decodeUtf8(before);
@@ -364,7 +406,7 @@ public final class GatewayTools {
 			int i = oldText.indexOf(oldS);
 			newText = oldText.substring(0, i) + newS + oldText.substring(i + oldS.length());
 		}
-		return applyChange(ctx, path, before, oldText, newText, false, count + " replacement(s)");
+		return applyChange(ctx, path, before, oldText, newText, false, sudoRead, count + " replacement(s)");
 	}
 
 	private ToolResult writeFile(JsonNode a) throws Exception {
@@ -383,41 +425,63 @@ public final class GatewayTools {
 			return ToolResult.error(DENIED_MSG);
 		}
 
-		val before = ctx.ssh().readFileIfExists(path, ctx.config().maxFileBytes());
+		val sudoRead = ctx.ssh().checkAccess(path, AccessMode.READ_FILE) == Access.DENIED;
+		if (sudoRead) {
+			val refused = approveElevation(ctx, "read the existing file (to prepare overwriting it)", path);
+			if (refused != null) return refused;
+		}
+		val before = sudoRead
+				? ctx.ssh().sudoReadFileIfExists(path, ctx.config().maxFileBytes())
+				: ctx.ssh().readFileIfExists(path, ctx.config().maxFileBytes());
 		String oldText;
 		try {
 			oldText = before == null ? "" : decodeUtf8(before);
 		} catch (CharacterCodingException e) {
 			return ToolResult.error("The existing file is not valid UTF-8 text; refusing to overwrite it.");
 		}
-		return applyChange(ctx, path, before, oldText, content, before == null, before == null ? "new file" : "overwritten");
+		return applyChange(ctx, path, before, oldText, content, before == null, sudoRead,
+				before == null ? "new file" : "overwritten");
 	}
 
 	/**
-	 * Diff approval, race check, local backup, write.
+	 * Permission check, diff approval, race check, local backup, write (via sudo if the SSH user lacks write permission).
+	 *
+	 * @param sudoRead whether the file could only be read via sudo
 	 */
 	private ToolResult applyChange(ServerContext ctx, String path, byte[] beforeBytes, String oldText, String newText,
-								   boolean newFile, String summary) throws Exception {
+								   boolean newFile, boolean sudoRead, String summary) throws Exception {
 		if (oldText.equals(newText)) return ToolResult.ok("No change: the resulting content is identical.");
-		ctx.audit().log("EDIT-PROPOSED", path);
-		val d = review.approveEdit(new EditRequest(ctx.name(), path, oldText, newText, newFile));
+		val sudoWrite = ctx.ssh().checkAccess(path, AccessMode.WRITE_FILE) != Access.OK;
+		ctx.audit().log(sudoWrite ? "EDIT-PROPOSED-SUDO" : "EDIT-PROPOSED", path);
+		val d = review.approveEdit(new EditRequest(ctx.name(), path, oldText, newText, newFile, sudoWrite));
 		if (!d.approved()) {
 			ctx.audit().log("EDIT-REJECTED", path);
 			return ToolResult.error("The user rejected this change on " + ctx.name() + ". The file was NOT modified." + reasonSuffix(d.reason()));
 		}
+		if (sudoWrite && !ensureSudoValidated(ctx)) {
+			ctx.audit().log("SUDO-ABORTED", "write: " + path);
+			return ToolResult.error("Sudo authentication was not successful or was cancelled by the user. The file was NOT modified.");
+		}
 		if (newFile) {
-			if (ctx.ssh().exists(path))
+			if (sudoRead ? ctx.ssh().sudoExists(path) : ctx.ssh().exists(path))
 				return ToolResult.error("The file appeared on the server while waiting for approval; nothing was written.");
 		} else {
-			val now = ctx.ssh().readFile(path, ctx.config().maxFileBytes());
+			val now = sudoRead
+					? ctx.ssh().sudoReadFile(path, ctx.config().maxFileBytes())
+					: ctx.ssh().readFile(path, ctx.config().maxFileBytes());
 			if (!Arrays.equals(now, beforeBytes)) {
 				return ToolResult.error("The file changed on the server while waiting for approval; nothing was written. Re-read it and try again.");
 			}
 			ctx.backups().save(path, beforeBytes);
 		}
-		ctx.ssh().writeFile(path, newText.getBytes(StandardCharsets.UTF_8));
-		ctx.audit().log("EDIT-APPLIED", path);
-		return ToolResult.ok("File written on [" + ctx.name() + "]: " + path + " (" + summary + ")");
+		val bytes = newText.getBytes(StandardCharsets.UTF_8);
+		if (sudoWrite) {
+			ctx.ssh().sudoWriteFile(path, bytes);
+		} else {
+			ctx.ssh().writeFile(path, bytes);
+		}
+		ctx.audit().log(sudoWrite ? "EDIT-APPLIED-SUDO" : "EDIT-APPLIED", path);
+		return ToolResult.ok("File written on [" + ctx.name() + "]" + (sudoWrite ? " via sudo" : "") + ": " + path + " (" + summary + ")");
 	}
 
 	private ToolResult askUser(JsonNode a) throws Exception {

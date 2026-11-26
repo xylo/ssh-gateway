@@ -31,10 +31,25 @@ public interface ReviewService {
 	record OutputDecision(boolean send, String text, String reason) {
 	}
 
-	record EditRequest(String server, String path, String oldText, String newText, boolean newFile) {
+	/**
+	 * @param sudo true if the SSH user lacks write permission and the file will be written via sudo
+	 */
+	record EditRequest(String server, String path, String oldText, String newText, boolean newFile, boolean sudo) {
 	}
 
 	record EditDecision(boolean approved, String reason) {
+	}
+
+	/**
+	 * A file operation that the SSH user cannot perform with its own permissions.
+	 *
+	 * @param user      the SSH user lacking the permission
+	 * @param operation human-readable description, e.g. "read the file"
+	 */
+	record ElevationRequest(String server, String user, String operation, String path) {
+	}
+
+	record ElevationDecision(boolean approved, String reason) {
 	}
 
 	CommandDecision approveCommand(CommandRequest request) throws InterruptedException;
@@ -42,6 +57,11 @@ public interface ReviewService {
 	OutputDecision reviewOutput(OutputRequest request) throws InterruptedException;
 
 	EditDecision approveEdit(EditRequest request) throws InterruptedException;
+
+	/**
+	 * Asks whether a file operation may be executed via sudo because the SSH user lacks the permission.
+	 */
+	ElevationDecision approveElevation(ElevationRequest request) throws InterruptedException;
 
 	/**
 	 * @return the user's response, or null if they chose not to respond

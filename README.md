@@ -7,6 +7,7 @@ A local gateway that lets Claude manage one or multiple remote servers – **you
 - output and file contents open in an editor with **Replace** (live highlighting of every match, optionally RegEx), **Always replace** (saves the rule server-specifically and applies it automatically from then on), **Search** (Ctrl+F, F3) and free-form editing
 - file changes (`edit_file`, `write_file`) open `idea diff` plus an **Accept / Reject** dialog (with a text diff as a fallback)
 - **sudo password prompt**: when a command uses `sudo`, the gateway checks authentication (`sudo -n -v`) and prompts you for the password if needed – your password is never exposed to Claude
+- **file access with sudo**: if the SSH user lacks the permission for `read_file`, `list_dir`, `edit_file` or `write_file`, the gateway highlights this in the dialog and, once you approve, performs the operation via sudo
 - follow-up questions: Claude can ask in chat or via the `ask_user` tool (dialog)
 
 Java 25, Maven, JavaFX + RichTextFX, sshj.
@@ -153,6 +154,11 @@ value against the current Claude Code docs.
 - **Sudo commands**: When Claude executes a command containing `sudo`, the gateway first checks whether sudo is 
   already unlocked (`sudo -n -v`). If not, a secure password dialog appears in the UI and unlocks sudo
   (`sudo -S -p '' -v`). The password is sent directly to the server's SSH session and is never exposed to Claude.
+- **File tools with elevated privileges**: `read_file`, `list_dir`, `edit_file` and `write_file` first check (via
+  `test -r/-w/-x` on the server) whether the SSH user may perform the operation itself. If not, the gateway asks
+  before using sudo: for reading/listing, a dialog with a sudo warning asks you to approve the access; for writing,
+  the diff dialog shows the sudo warning and accepting it writes the file via `sudo tee`. Reading uses
+  `sudo head`, listing `sudo find` (GNU find). The sudo password is requested as for sudo commands.
   *Tip:* To avoid entering the password for every command, configure a cache timeout in `/etc/sudoers`
   (e.g. `Defaults:youruser timestamp_timeout=120, timestamp_type=global`). `timestamp_type=global` (or `kernel`)
   is recommended because non-interactive SSH exec sessions do not share a TTY.

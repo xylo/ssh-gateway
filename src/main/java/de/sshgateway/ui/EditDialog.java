@@ -52,7 +52,16 @@ final class EditDialog {
 		val buttons = new HBox(8, reopen, spacer, reject, accept);
 		buttons.setAlignment(Pos.CENTER_RIGHT);
 
-		val root = new VBox(8, head, path, status, diff, reason, buttons);
+		val root = new VBox(8, head, path);
+		if (req.sudo()) {
+			val w = new Label("⚠ Warning: sudo (elevated privileges) – the SSH user lacks write permission. "
+					+ "On acceptance, the file is written via sudo.");
+			w.setWrapText(true);
+			w.getStyleClass().add("warning");
+			root.getChildren().add(w);
+			accept.setText("Accept and write with sudo");
+		}
+		root.getChildren().addAll(status, diff, reason, buttons);
 		root.setPadding(new Insets(12));
 		return FxUtil.stage("SSH-Gateway [" + req.server() + "] – Approve File Change", root, 900, 620);
 	}

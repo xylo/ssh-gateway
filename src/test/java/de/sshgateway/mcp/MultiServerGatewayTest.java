@@ -69,6 +69,11 @@ class MultiServerGatewayTest {
 		}
 
 		@Override
+		public ElevationDecision approveElevation(ElevationRequest request) {
+			return new ElevationDecision(true, null);
+		}
+
+		@Override
 		public String askUser(String question) {
 			return "user answer";
 		}

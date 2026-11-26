@@ -20,6 +20,7 @@ import java.io.OutputStream;
 import java.net.ConnectException;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
@@ -40,8 +41,24 @@ public class SshConnection implements AutoCloseable {
 	public record Entry(String name, boolean directory, long size, long mtimeEpochSeconds) {
 	}
 
+	/**
+	 * Result of a permission check for the SSH user.
+	 */
+	public enum Access {OK, NOT_FOUND, DENIED}
+
+	/**
+	 * Kind of file operation whose permissions are checked.
+	 */
+	public enum AccessMode {READ_FILE, LIST_DIR, WRITE_FILE}
+
 	private record Captured(byte[] bytes, boolean truncated) {
 		static final Captured EMPTY = new Captured(new byte[0], false);
+	}
+
+	private record RawExec(int exitCode, Captured stdout, Captured stderr, boolean timedOut) {
+		String stderrText() {
+			return new String(stderr.bytes(), StandardCharsets.UTF_8).trim();
+		}
 	}
 
 	private final ServerConfig cfg;
@@ -120,13 +137,23 @@ public class SshConnection implements AutoCloseable {
 	}
 
 	public ExecResult exec(String command, int timeoutSeconds, byte[] stdin) throws IOException {
+		RawExec r = execRaw(command, timeoutSeconds, stdin, cfg.maxOutputBytes());
+		return new ExecResult(r.exitCode(),
+				new String(r.stdout().bytes(), StandardCharsets.UTF_8), new String(r.stderr().bytes(), StandardCharsets.UTF_8),
+				r.stdout().truncated(), r.stderr().truncated(), r.timedOut());
+	}
+
+	/**
+	 * Like {@link #exec(String, int, byte[])}, but returns stdout as raw bytes (capped at {@code maxStdoutBytes}).
+	 */
+	private RawExec execRaw(String command, int timeoutSeconds, byte[] stdin, long maxStdoutBytes) throws IOException {
 		SSHClient c = client();
 		try (Session session = c.startSession()) {
 			long start = System.nanoTime();
 			Session.Command cmd = session.exec(command);
-			Future<Captured> out = pool.submit(() -> readCapped(cmd.getInputStream(), cfg.maxOutputBytes()));
+			Future<Captured> out = pool.submit(() -> readCapped(cmd.getInputStream(), maxStdoutBytes));
 			Future<Captured> err = pool.submit(() -> readCapped(cmd.getErrorStream(), cfg.maxOutputBytes()));
-			if (stdin != null && stdin.length > 0) {
+			if (stdin != null) { // always close stdin, even if empty – otherwise e.g. `tee` would wait forever
 				pool.submit(() -> {
 					try (OutputStream os = cmd.getOutputStream()) {
 						os.write(stdin);
@@ -148,11 +175,7 @@ public class SshConnection implements AutoCloseable {
 				} catch (IOException ignored) {
 				}
 			}
-			Captured o = await(out);
-			Captured e = await(err);
-			return new ExecResult(exit == null ? -1 : exit,
-					new String(o.bytes(), StandardCharsets.UTF_8), new String(e.bytes(), StandardCharsets.UTF_8),
-					o.truncated(), e.truncated(), timedOut);
+			return new RawExec(exit == null ? -1 : exit, await(out), await(err), timedOut);
 		}
 	}
 
@@ -235,6 +258,89 @@ public class SshConnection implements AutoCloseable {
 					.sorted((x, y) -> x.name().compareToIgnoreCase(y.name()))
 					.toList();
 		}
+	}
+
+	// ---------- Permission check & sudo file operations ----------
+
+	/**
+	 * Checks via shell {@code test} whether the SSH user itself may perform the operation.
+	 * {@link Access#NOT_FOUND} is only returned if the user can see that the path does not exist
+	 * (never for {@link AccessMode#WRITE_FILE}, where a creatable file counts as {@link Access#OK}).
+	 */
+	public Access checkAccess(String path, AccessMode mode) throws IOException {
+		String script = switch (mode) {
+			case READ_FILE -> "if [ -e \"$1\" ]; then [ -r \"$1\" ] && exit 0; exit 2; fi; "
+					+ "[ -x \"$(dirname -- \"$1\")\" ] && exit 1; exit 2";
+			case LIST_DIR -> "if [ -e \"$1\" ]; then [ -r \"$1\" ] && [ -x \"$1\" ] && exit 0; exit 2; fi; "
+					+ "[ -x \"$(dirname -- \"$1\")\" ] && exit 1; exit 2";
+			case WRITE_FILE -> "if [ -e \"$1\" ]; then [ -w \"$1\" ] && exit 0; exit 2; fi; "
+					+ "d=$(dirname -- \"$1\"); [ -w \"$d\" ] && [ -x \"$d\" ] && exit 0; exit 2";
+		};
+		ExecResult r = exec("sh -c '" + script + "' sh " + shellQuote(path), 15);
+		return switch (r.exitCode()) {
+			case 0 -> Access.OK;
+			case 1 -> Access.NOT_FOUND;
+			case 2 -> Access.DENIED;
+			default -> throw new IOException("Permission check failed for " + path + ": " + r.stderr().trim());
+		};
+	}
+
+	/**
+	 * Reads a file via {@code sudo -n} (sudo must already be unlocked).
+	 *
+	 * @return null if the file does not exist
+	 */
+	public byte[] sudoReadFileIfExists(String path, long maxBytes) throws IOException {
+		RawExec r = execRaw("sudo -n sh -c '[ -e \"$1\" ] || exit 3; exec head -c " + (maxBytes + 1) + " -- \"$1\"' sh "
+				+ shellQuote(path), cfg.defaultTimeoutSeconds(), null, maxBytes + 1);
+		if (r.exitCode() == 3) return null;
+		if (r.exitCode() != 0) throw new IOException("sudo read of " + path + " failed: " + r.stderrText());
+		if (r.stdout().bytes().length > maxBytes) {
+			throw new IOException("File too large: more than " + maxBytes + " bytes (limit " + maxBytes + ")");
+		}
+		return r.stdout().bytes();
+	}
+
+	public byte[] sudoReadFile(String path, long maxBytes) throws IOException {
+		byte[] data = sudoReadFileIfExists(path, maxBytes);
+		if (data == null) throw new IOException("No such file: " + path);
+		return data;
+	}
+
+	public boolean sudoExists(String path) throws IOException {
+		ExecResult r = exec("sudo -n sh -c '[ -e \"$1\" ] && exit 0; exit 3' sh " + shellQuote(path), 15);
+		if (r.exitCode() == 0) return true;
+		if (r.exitCode() == 3) return false;
+		throw new IOException("sudo existence check of " + path + " failed: " + r.stderr().trim());
+	}
+
+	/**
+	 * Overwrites the file in place via {@code sudo -n tee} (permissions/owner of existing files are preserved).
+	 */
+	public void sudoWriteFile(String path, byte[] content) throws IOException {
+		ExecResult r = exec("sudo -n tee -- " + shellQuote(path) + " > /dev/null", cfg.defaultTimeoutSeconds(), content);
+		if (r.exitCode() != 0) throw new IOException("sudo write of " + path + " failed: " + r.stderr().trim());
+	}
+
+	public List<Entry> sudoList(String path) throws IOException {
+		RawExec r = execRaw("sudo -n find -H " + shellQuote(path) + " -mindepth 1 -maxdepth 1 -printf '%y\\t%s\\t%T@\\t%f\\0'",
+				cfg.defaultTimeoutSeconds(), null, cfg.maxOutputBytes());
+		if (r.exitCode() != 0) throw new IOException("sudo listing of " + path + " failed: " + r.stderrText());
+		if (r.stdout().truncated()) throw new IOException("Directory listing too large (limit " + cfg.maxOutputBytes() + " bytes)");
+		List<Entry> entries = new ArrayList<>();
+		for (String rec : new String(r.stdout().bytes(), StandardCharsets.UTF_8).split("\0")) {
+			String[] f = rec.split("\t", 4);
+			if (f.length < 4) continue;
+			int dot = f[2].indexOf('.');
+			entries.add(new Entry(f[3], f[0].equals("d"), Long.parseLong(f[1]),
+					Long.parseLong(dot < 0 ? f[2] : f[2].substring(0, dot))));
+		}
+		entries.sort((x, y) -> x.name().compareToIgnoreCase(y.name()));
+		return entries;
+	}
+
+	static String shellQuote(String s) {
+		return "'" + s.replace("'", "'\\''") + "'";
 	}
 
 	@Override

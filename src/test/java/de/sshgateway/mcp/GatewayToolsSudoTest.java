@@ -13,6 +13,7 @@ import de.sshgateway.security.RiskAnalyzer;
 import de.sshgateway.server.ServerContext;
 import de.sshgateway.ssh.ExecResult;
 import de.sshgateway.ssh.SshConnection;
+import de.sshgateway.ssh.SshConnection.Access;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -42,8 +43,57 @@ class GatewayToolsSudoTest {
 		int sudoValidateExitCode = 1; // Default: sudo -n -v fails (not unlocked)
 		int sudoAuthExitCode = 0;     // Default: sudo -S -p '' -v succeeds
 
+		Access readAccess = Access.OK;
+		Access listAccess = Access.OK;
+		Access writeAccess = Access.OK;
+		final List<String> fileOps = new ArrayList<>();
+		final byte[] fileContent = "line one\nline two\n".getBytes(StandardCharsets.UTF_8);
+
 		TestSshConnection(ServerConfig cfg) {
 			super(cfg);
+		}
+
+		@Override
+		public Access checkAccess(String path, AccessMode mode) {
+			return switch (mode) {
+				case READ_FILE -> readAccess;
+				case LIST_DIR -> listAccess;
+				case WRITE_FILE -> writeAccess;
+			};
+		}
+
+		@Override
+		public byte[] readFileIfExists(String path, long maxBytes) {
+			fileOps.add("read " + path);
+			return fileContent;
+		}
+
+		@Override
+		public byte[] sudoReadFileIfExists(String path, long maxBytes) {
+			fileOps.add("sudo-read " + path);
+			return fileContent;
+		}
+
+		@Override
+		public void writeFile(String path, byte[] content) {
+			fileOps.add("write " + path);
+		}
+
+		@Override
+		public void sudoWriteFile(String path, byte[] content) {
+			fileOps.add("sudo-write " + path);
+		}
+
+		@Override
+		public List<Entry> list(String path) {
+			fileOps.add("list " + path);
+			return List.of(new Entry("a.txt", false, 3, 0));
+		}
+
+		@Override
+		public List<Entry> sudoList(String path) {
+			fileOps.add("sudo-list " + path);
+			return List.of(new Entry("secret-dir", true, 0, 0));
 		}
 
 		@Override
@@ -65,6 +115,10 @@ class GatewayToolsSudoTest {
 		final List<String> passwordErrors = new ArrayList<>();
 		String nextPassword = "secret-password";
 		final AtomicInteger askPasswordCalls = new AtomicInteger();
+		final List<EditRequest> editRequests = new ArrayList<>();
+		final List<ElevationRequest> elevationRequests = new ArrayList<>();
+		final List<OutputRequest> outputRequests = new ArrayList<>();
+		ElevationDecision elevationDecision = new ElevationDecision(true, null);
 
 		@Override
 		public CommandDecision approveCommand(CommandRequest request) {
@@ -73,12 +127,20 @@ class GatewayToolsSudoTest {
 
 		@Override
 		public OutputDecision reviewOutput(OutputRequest request) {
+			outputRequests.add(request);
 			return new OutputDecision(true, request.initialText(), null);
 		}
 
 		@Override
 		public EditDecision approveEdit(EditRequest request) {
+			editRequests.add(request);
 			return new EditDecision(true, null);
+		}
+
+		@Override
+		public ElevationDecision approveElevation(ElevationRequest request) {
+			elevationRequests.add(request);
+			return elevationDecision;
 		}
 
 		@Override
@@ -240,5 +302,118 @@ class GatewayToolsSudoTest {
 		assertTrue(res.text().contains("rejected"));
 		assertEquals(0, ssh.calls.size());
 		assertEquals(0, review.askPasswordCalls.get());
+	}
+
+	// ---------- File tools with elevated privileges ----------
+
+	private ToolResult callTool(String name, ObjectNode args) throws Exception {
+		return tools.definitions().stream()
+				.filter(t -> t.name().equals(name))
+				.findFirst()
+				.orElseThrow()
+				.handler()
+				.call(args);
+	}
+
+	@Test
+	void testReadFileWithOwnPermissionsDoesNotUseSudo() throws Exception {
+		ToolResult res = callTool("read_file", MAPPER.createObjectNode().put("path", "/etc/hosts"));
+		assertFalse(res.isError());
+		assertEquals(List.of("read /etc/hosts"), ssh.fileOps);
+		assertTrue(review.elevationRequests.isEmpty());
+		assertTrue(ssh.calls.isEmpty());
+	}
+
+	@Test
+	void testReadFileDeniedUsesSudoAfterApproval() throws Exception {
+		ssh.readAccess = Access.DENIED;
+		ssh.sudoValidateExitCode = 0;
+
+		ToolResult res = callTool("read_file", MAPPER.createObjectNode().put("path", "/etc/protected.conf"));
+		assertFalse(res.isError());
+		assertEquals(1, review.elevationRequests.size());
+		assertEquals("/etc/protected.conf", review.elevationRequests.getFirst().path());
+		assertEquals("testuser", review.elevationRequests.getFirst().user());
+		assertEquals("sudo -n -v", ssh.calls.getFirst().command());
+		assertEquals(List.of("sudo-read /etc/protected.conf"), ssh.fileOps);
+		assertTrue(review.outputRequests.getFirst().title().contains("via sudo"));
+	}
+
+	@Test
+	void testReadFileDeniedAndElevationRejected() throws Exception {
+		ssh.readAccess = Access.DENIED;
+		review.elevationDecision = new ReviewService.ElevationDecision(false, "not needed");
+
+		ToolResult res = callTool("read_file", MAPPER.createObjectNode().put("path", "/etc/protected.conf"));
+		assertTrue(res.isError());
+		assertTrue(res.text().contains("rejected"));
+		assertTrue(res.text().contains("not needed"));
+		assertTrue(ssh.fileOps.isEmpty());
+		assertTrue(ssh.calls.isEmpty());
+		assertEquals(0, review.askPasswordCalls.get());
+	}
+
+	@Test
+	void testReadFileDeniedAndSudoPasswordCancelled() throws Exception {
+		ssh.readAccess = Access.DENIED;
+		review.nextPassword = null;
+
+		ToolResult res = callTool("read_file", MAPPER.createObjectNode().put("path", "/etc/protected.conf"));
+		assertTrue(res.isError());
+		assertTrue(res.text().contains("cancelled"));
+		assertTrue(ssh.fileOps.isEmpty());
+	}
+
+	@Test
+	void testListDirDeniedUsesSudo() throws Exception {
+		ssh.listAccess = Access.DENIED;
+		ssh.sudoValidateExitCode = 0;
+
+		ToolResult res = callTool("list_dir", MAPPER.createObjectNode().put("path", "/root"));
+		assertFalse(res.isError());
+		assertEquals(1, review.elevationRequests.size());
+		assertEquals(List.of("sudo-list /root"), ssh.fileOps);
+		assertTrue(res.text().contains("secret-dir/"));
+	}
+
+	@Test
+	void testEditFileNotWritableIsWrittenViaSudo() throws Exception {
+		ssh.writeAccess = Access.DENIED;
+		ssh.sudoValidateExitCode = 0;
+
+		ObjectNode args = MAPPER.createObjectNode()
+				.put("path", "/etc/app.conf").put("old_string", "line two").put("new_string", "line 2");
+		ToolResult res = callTool("edit_file", args);
+		assertFalse(res.isError(), res.text());
+		// readable as user -> no separate elevation dialog, the diff dialog shows the sudo warning
+		assertTrue(review.elevationRequests.isEmpty());
+		assertTrue(review.editRequests.getFirst().sudo());
+		assertEquals(List.of("read /etc/app.conf", "read /etc/app.conf", "sudo-write /etc/app.conf"), ssh.fileOps);
+		assertTrue(res.text().contains("via sudo"));
+	}
+
+	@Test
+	void testEditFileWritableDoesNotUseSudo() throws Exception {
+		ObjectNode args = MAPPER.createObjectNode()
+				.put("path", "app.conf").put("old_string", "line two").put("new_string", "line 2");
+		ToolResult res = callTool("edit_file", args);
+		assertFalse(res.isError(), res.text());
+		assertFalse(review.editRequests.getFirst().sudo());
+		assertEquals(List.of("read app.conf", "read app.conf", "write app.conf"), ssh.fileOps);
+		assertTrue(ssh.calls.isEmpty());
+	}
+
+	@Test
+	void testWriteFileUnreadableAndUnwritableUsesSudoForBoth() throws Exception {
+		ssh.readAccess = Access.DENIED;
+		ssh.writeAccess = Access.DENIED;
+		ssh.sudoValidateExitCode = 0;
+
+		ObjectNode args = MAPPER.createObjectNode().put("path", "/etc/secret.conf").put("content", "new content\n");
+		ToolResult res = callTool("write_file", args);
+		assertFalse(res.isError(), res.text());
+		assertEquals(1, review.elevationRequests.size());
+		assertTrue(review.editRequests.getFirst().sudo());
+		assertEquals(List.of("sudo-read /etc/secret.conf", "sudo-read /etc/secret.conf", "sudo-write /etc/secret.conf"), ssh.fileOps);
 	}
 }

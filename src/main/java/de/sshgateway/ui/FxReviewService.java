@@ -77,6 +77,17 @@ public final class FxReviewService implements ReviewService {
 	}
 
 	@Override
+	public ElevationDecision approveElevation(ElevationRequest req) throws InterruptedException {
+		lock.lockInterruptibly();
+		try {
+			return FxUtil.ask(new ElevationDecision(false, "Dialog closed without decision."),
+					f -> ElevationDialog.create(req, f));
+		} finally {
+			lock.unlock();
+		}
+	}
+
+	@Override
 	public String askUser(String question) throws InterruptedException {
 		lock.lockInterruptibly();
 		try {
