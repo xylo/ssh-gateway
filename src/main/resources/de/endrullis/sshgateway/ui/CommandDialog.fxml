@@ -16,7 +16,7 @@
 	<padding><Insets top="12" right="12" bottom="12" left="12"/></padding>
 
 	<Label fx:id="headLabel" styleClass="heading"/>
-	<Label fx:id="descriptionLabel" wrapText="true" visible="false" managed="false"/>
+	<Label fx:id="descriptionLabel" wrapText="true" styleClass="description" visible="false" managed="false"/>
 	<Label fx:id="warningLabel" wrapText="true" styleClass="warning" visible="false" managed="false"/>
 	<VirtualizedScrollPane VBox.vgrow="ALWAYS">
 		<content>

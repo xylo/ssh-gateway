@@ -1,5 +1,6 @@
 .mono, .output-area { -fx-font-family: "Monospaced"; -fx-font-size: 13px; }
 .heading { -fx-font-size: 15px; -fx-font-weight: bold; }
+.description { -fx-font-size: 14px; }
 .warning { -fx-text-fill: #b00020; -fx-font-weight: bold; }
 .hint { -fx-text-fill: #555555; }
 .input-error { -fx-control-inner-background: #ffd6d6; }
