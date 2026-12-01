@@ -4,7 +4,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
 
-  <groupId>de.sshgateway</groupId>
+  <groupId>de.endrullis.sshgateway</groupId>
   <artifactId>ssh-gateway</artifactId>
   <version>1.1.0</version>
   <packaging>jar</packaging>
@@ -110,7 +110,7 @@
                 <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
                 <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
                   <manifestEntries>
-                    <Main-Class>de.sshgateway.Main</Main-Class>
+                    <Main-Class>de.endrullis.sshgateway.Main</Main-Class>
                     <Multi-Release>true</Multi-Release>
                   </manifestEntries>
                 </transformer>
