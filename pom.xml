@@ -39,6 +39,11 @@
       <version>${richtextfx.version}</version>
     </dependency>
     <dependency>
+      <groupId>com.github.Dansoftowner</groupId>
+      <artifactId>jSystemThemeDetector</artifactId>
+      <version>3.9.1</version>
+    </dependency>
+    <dependency>
       <groupId>com.hierynomus</groupId>
       <artifactId>sshj</artifactId>
       <version>${sshj.version}</version>
@@ -52,6 +57,12 @@
       <groupId>io.github.java-diff-utils</groupId>
       <artifactId>java-diff-utils</artifactId>
       <version>${diffutils.version}</version>
+    </dependency>
+    <!-- explicit, since jSystemThemeDetector pulls in slf4j-api 1.7, which does not work with slf4j-simple 2.x -->
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-api</artifactId>
+      <version>${slf4j.version}</version>
     </dependency>
     <dependency>
       <groupId>org.slf4j</groupId>

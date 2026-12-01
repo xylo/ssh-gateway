@@ -1,0 +1,55 @@
+/*
+ * Dark theme. Loaded in addition to (after) review.css when the operating system uses a dark color scheme.
+ * Modena derives most colors from the looked-up colors below; the remaining rules cover RichTextFX
+ * and the application's own style classes.
+ */
+
+.root {
+	-fx-base: #3c3f41;
+	-fx-background: #2b2d30;
+	-fx-control-inner-background: #1e1f22;
+	-fx-control-inner-background-alt: #232427;
+	-fx-accent: #3574f0;
+	-fx-focus-color: #3574f0;
+	-fx-faint-focus-color: #3574f022;
+	-fx-default-button: #365880;
+	-fx-selection-bar-non-focused: #3c3f41;
+}
+
+/* Modena derives the prompt text color from the (now dark) inner background, which makes it invisible */
+.text-input {
+	-fx-prompt-text-fill: #7a7e85;
+}
+
+/* ---------- RichTextFX code areas ---------- */
+
+.code-area {
+	-fx-background-color: -fx-control-inner-background;
+}
+.code-area .text {
+	-fx-fill: #dfe1e5;
+}
+.code-area .caret {
+	-fx-stroke: #dfe1e5;
+}
+.code-area .selection {
+	-fx-fill: #214283;
+}
+.lineno {
+	-fx-background-color: #2b2d30;
+	-fx-text-fill: #6f737a;
+}
+
+/* ---------- Application style classes ---------- */
+
+.warning { -fx-text-fill: #ff6b6b; }
+.hint { -fx-text-fill: #a0a4aa; }
+.input-error { -fx-control-inner-background: #5c1f1f; }
+
+/* ".code-area .text" is more specific than a single class, so the text colors need the combined selector */
+.code-area .text.replace-match  { -rtfx-background-color: #6b5a00; }
+.code-area .text.search-match   { -rtfx-background-color: #1f4f6e; }
+.code-area .text.search-current { -rtfx-background-color: #8a4b00; }
+.code-area .text.risk-match     { -rtfx-background-color: #5c1f1f; -fx-fill: #ff8080; }
+
+.risk-popup { -fx-background-color: #3c3f41; -fx-border-color: #ff6b6b; -fx-text-fill: #ff8080; }

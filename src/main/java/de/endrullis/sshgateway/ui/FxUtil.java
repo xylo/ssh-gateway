@@ -16,8 +16,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
 final class FxUtil {
-	static final String STYLESHEET = "/review.css";
-
 	private FxUtil() {
 	}
 
@@ -82,14 +80,10 @@ final class FxUtil {
 		stage.setTitle(title);
 		stage.getIcons().setAll(AppIcon.fxImages());
 		val scene = new Scene(root);
-		scene.getStylesheets().add(stylesheet());
+		Theme.apply(scene);
 		stage.setScene(scene);
 		stage.setAlwaysOnTop(true);
 		return stage;
-	}
-
-	static String stylesheet() {
-		return FxUtil.class.getResource(STYLESHEET).toExternalForm();
 	}
 
 	/**

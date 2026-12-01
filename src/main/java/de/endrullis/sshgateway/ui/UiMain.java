@@ -48,6 +48,8 @@ public final class UiMain {
 		Platform.startup(fxReady::countDown);
 		fxReady.await();
 		Platform.setImplicitExit(false);
+		// follow the system's light/dark color scheme
+		Platform.runLater(Theme::init);
 
 		val review = new FxReviewService(cfg.ideaCommand());
 		val tokenFile = home.resolve("bridge.token");

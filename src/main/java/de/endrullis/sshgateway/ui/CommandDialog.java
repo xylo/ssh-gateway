@@ -107,7 +107,6 @@ public final class CommandDialog {
 		popupLabel.getStyleClass().add("risk-popup");
 		val popup = new Popup();
 		popup.getContent().add(popupLabel);
-		popup.getScene().getStylesheets().add(FxUtil.stylesheet());
 		area.setMouseOverTextDelay(Duration.ofMillis(300));
 		area.addEventHandler(MouseOverTextEvent.MOUSE_OVER_TEXT_BEGIN, e -> {
 			int pos = e.getCharacterIndex();
@@ -119,6 +118,8 @@ public final class CommandDialog {
 			if (labels.isEmpty()) return;
 			popupLabel.setText("⚠ " + String.join("\n⚠ ", labels));
 			val p = e.getScreenPosition();
+			// applied on every show, since the theme may have changed while the popup was hidden
+			Theme.apply(popup.getScene());
 			popup.show(area, p.getX(), p.getY() + 12);
 		});
 		area.addEventHandler(MouseOverTextEvent.MOUSE_OVER_TEXT_END, e -> popup.hide());
