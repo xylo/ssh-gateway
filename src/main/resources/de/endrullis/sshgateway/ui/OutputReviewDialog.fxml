@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.CheckBox?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.TextArea?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.control.ToggleButton?>
+<?import javafx.scene.control.Tooltip?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.VBox?>
+<?import org.fxmisc.flowless.VirtualizedScrollPane?>
+<?import org.fxmisc.richtext.CodeArea?>
+
+<BorderPane xmlns="http://javafx.com/javafx" xmlns:fx="http://javafx.com/fxml"
+            fx:controller="de.endrullis.sshgateway.ui.OutputReviewDialog"
+            prefWidth="1000" prefHeight="720">
+	<padding><Insets top="10" right="10" bottom="10" left="10"/></padding>
+
+	<top>
+		<VBox spacing="6">
+			<padding><Insets bottom="8"/></padding>
+
+			<Label fx:id="titleLabel" styleClass="heading"/>
+			<Label fx:id="infoLabel" styleClass="hint"/>
+			<Label fx:id="warningLabel" wrapText="true" styleClass="warning" visible="false" managed="false"/>
+			<!-- original command, shown on demand via the "Show command" toggle -->
+			<TextArea fx:id="commandArea" editable="false" wrapText="true" prefRowCount="3" styleClass="mono"
+			          visible="false" managed="false"/>
+
+			<HBox spacing="6" alignment="CENTER_LEFT">
+				<Label text="Search:"/>
+				<TextField fx:id="searchField" promptText="Search (Ctrl+F, F3 = next)" HBox.hgrow="ALWAYS"
+				           onAction="#onSearchNext"/>
+				<Button text="▲" onAction="#onSearchPrevious"/>
+				<Button text="▼" onAction="#onSearchNext"/>
+				<Label fx:id="searchInfo"/>
+			</HBox>
+
+			<HBox spacing="6" alignment="CENTER_LEFT">
+				<Label text="Replace:"/>
+				<TextField fx:id="replaceField" promptText="Text to replace" HBox.hgrow="ALWAYS"/>
+				<CheckBox fx:id="replaceRegex" text="RegEx"/>
+				<Label fx:id="replaceInfo"/>
+				<Button text="Replace" onAction="#onReplace">
+					<tooltip>
+						<!-- text is set by the controller since it contains the replacement placeholder -->
+						<Tooltip fx:id="replaceTooltip"/>
+					</tooltip>
+				</Button>
+				<Button text="Always replace" onAction="#onAlwaysReplace">
+					<tooltip>
+						<Tooltip text="Like 'Replace' but saves the rule in redactions.json for automatic application in the future"/>
+					</tooltip>
+				</Button>
+			</HBox>
+
+			<Label fx:id="status" styleClass="hint"/>
+		</VBox>
+	</top>
+
+	<center>
+		<VirtualizedScrollPane>
+			<content>
+				<CodeArea fx:id="area" styleClass="output-area"/>
+			</content>
+		</VirtualizedScrollPane>
+	</center>
+
+	<bottom>
+		<HBox spacing="8" alignment="CENTER_RIGHT">
+			<padding><Insets top="8"/></padding>
+
+			<Button text="Show raw output" onAction="#onShowRaw"/>
+			<ToggleButton fx:id="showCommandButton" text="Show command" visible="false" managed="false">
+				<tooltip>
+					<Tooltip text="Shows or hides the command that produced this output"/>
+				</tooltip>
+			</ToggleButton>
+			<TextField fx:id="reason" promptText="Reason for discarding (optional)" HBox.hgrow="ALWAYS"/>
+			<Button text="Discard" onAction="#onDiscard"/>
+			<Button text="Send to Claude" onAction="#onSend"/>
+		</HBox>
+	</bottom>
+</BorderPane>

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.control.Tooltip?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.VBox?>
+<?import org.fxmisc.flowless.VirtualizedScrollPane?>
+<?import org.fxmisc.richtext.CodeArea?>
+
+<VBox xmlns="http://javafx.com/javafx" xmlns:fx="http://javafx.com/fxml"
+      fx:controller="de.endrullis.sshgateway.ui.CommandDialog"
+      spacing="10" prefWidth="720" prefHeight="420">
+	<padding><Insets top="12" right="12" bottom="12" left="12"/></padding>
+
+	<Label fx:id="headLabel" styleClass="heading"/>
+	<Label fx:id="descriptionLabel" wrapText="true" visible="false" managed="false"/>
+	<Label fx:id="warningLabel" wrapText="true" styleClass="warning" visible="false" managed="false"/>
+	<VirtualizedScrollPane VBox.vgrow="ALWAYS">
+		<content>
+			<CodeArea fx:id="commandArea" editable="false" wrapText="true" styleClass="mono"/>
+		</content>
+	</VirtualizedScrollPane>
+	<TextField fx:id="reason" promptText="Reason for rejection (optional – will be passed to Claude)"/>
+	<Label text="&quot;Execute&quot; will still apply saved redaction rules to the output." styleClass="hint"/>
+	<HBox spacing="8" alignment="CENTER_RIGHT">
+		<Button text="Reject" onAction="#onReject"/>
+		<Button text="Execute with review" onAction="#onExecuteHeld">
+			<tooltip>
+				<Tooltip text="Executes the command, but holds back the output until you have reviewed it."/>
+			</tooltip>
+		</Button>
+		<Button text="Execute" onAction="#onExecute"/>
+	</HBox>
+</VBox>

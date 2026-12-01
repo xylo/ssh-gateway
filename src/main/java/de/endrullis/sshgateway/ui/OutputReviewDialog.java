@@ -7,9 +7,7 @@ import de.endrullis.sshgateway.redaction.RegexTimeoutException;
 import de.endrullis.sshgateway.review.ReviewService.OutputDecision;
 import de.endrullis.sshgateway.review.ReviewService.OutputRequest;
 import javafx.animation.PauseTransition;
-import javafx.geometry.Insets;
-import javafx.geometry.Pos;
-import javafx.scene.control.Button;
+import javafx.fxml.FXML;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
@@ -20,14 +18,9 @@ import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.KeyCombination;
 import javafx.scene.input.KeyEvent;
-import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
-import javafx.scene.layout.Region;
-import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 import javafx.util.Duration;
-import org.fxmisc.flowless.VirtualizedScrollPane;
+import lombok.val;
 import org.fxmisc.richtext.CodeArea;
 import org.fxmisc.richtext.LineNumberFactory;
 import org.fxmisc.richtext.model.StyleSpans;
@@ -42,38 +35,56 @@ import java.util.concurrent.CompletableFuture;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
-import lombok.val;
-
 /**
- * Editor for reviewing output/file contents before passing them to Claude:
+ * Controller for OutputReviewDialog.fxml: editor for reviewing output/file contents before passing them to Claude.
  * Replace-bar with live highlighting of all matches (optional RegEx), "Always replace" (saves the rule),
  * search bar (Ctrl+F, F3 = next) and free editing of the text.
  */
-final class OutputReviewDialog {
+public final class OutputReviewDialog {
 	private static final int MAX_MATCHES = 5000;
 	private static final long REGEX_TIMEOUT_MS = 2000;
-	private static final String ERROR_STYLE = "-fx-control-inner-background: #ffd6d6;";
+	private static final String ERROR_CLASS = "input-error";
 
 	private static final byte REPLACE = 1, SEARCH = 2, CURRENT = 4;
 
 	private final OutputRequest req;
 	private final RedactionStore store;
 	private final CompletableFuture<OutputDecision> future;
-
-	private final CodeArea area = new CodeArea();
-	private final TextField replaceField = new TextField();
-	private final CheckBox replaceRegex = new CheckBox("RegEx");
-	private final Label replaceInfo = new Label();
-	private final TextField searchField = new TextField();
-	private final Label searchInfo = new Label();
-	private final Label status = new Label();
 	private final PauseTransition debounce = new PauseTransition(Duration.millis(250));
+
+	@FXML
+	private Label titleLabel;
+	@FXML
+	private Label infoLabel;
+	@FXML
+	private Label warningLabel;
+	@FXML
+	private TextArea commandArea;
+	@FXML
+	private ToggleButton showCommandButton;
+	@FXML
+	private CodeArea area;
+	@FXML
+	private TextField replaceField;
+	@FXML
+	private CheckBox replaceRegex;
+	@FXML
+	private Label replaceInfo;
+	@FXML
+	private Tooltip replaceTooltip;
+	@FXML
+	private TextField searchField;
+	@FXML
+	private Label searchInfo;
+	@FXML
+	private Label status;
+	@FXML
+	private TextField reason;
 
 	private List<int[]> replaceMatches = List.of();
 	private List<int[]> searchMatches = List.of();
 	private int currentSearch = -1;
 	private boolean searchChanged;
-	private Stage stage;
 
 	private OutputReviewDialog(OutputRequest req, RedactionStore store, CompletableFuture<OutputDecision> future) {
 		this.req = req;
@@ -82,106 +93,43 @@ final class OutputReviewDialog {
 	}
 
 	static Stage create(OutputRequest req, RedactionStore store, CompletableFuture<OutputDecision> future) {
-		return new OutputReviewDialog(req, store, future).build();
+		val controller = new OutputReviewDialog(req, store, future);
+		val stage = FxUtil.stage("SSH-Gateway [" + req.server() + "] – Review Output",
+				FxUtil.load("OutputReviewDialog.fxml", controller));
+		controller.installShortcuts(stage);
+		return stage;
 	}
 
-	private Stage build() {
-		val title = new Label("[" + req.server() + "] " + req.title());
-		title.getStyleClass().add("heading");
-		val info = new Label(req.autoReplacements() > 0
+	@FXML
+	private void initialize() {
+		titleLabel.setText("[" + req.server() + "] " + req.title());
+		infoLabel.setText(req.autoReplacements() > 0
 				? req.autoReplacements() + " replacement(s) were automatically applied by stored rules."
 				: "No automatic replacements applied.");
-		info.getStyleClass().add("hint");
-
-		val top = new VBox(6, title, info);
 		if (req.warning() != null) {
-			val warn = new Label("⚠ " + req.warning());
-			warn.setWrapText(true);
-			warn.getStyleClass().add("warning");
-			top.getChildren().add(warn);
+			warningLabel.setText("⚠ " + req.warning());
+			FxUtil.show(warningLabel, true);
 		}
 
-		// Original command (hidden until requested via the "Show command" button)
-		ToggleButton showCommand = null;
+		// original command (hidden until requested via the "Show command" button)
 		if (req.command() != null) {
-			val cmd = new TextArea(req.command());
-			cmd.setEditable(false);
-			cmd.setWrapText(true);
-			cmd.setPrefRowCount(3);
-			cmd.getStyleClass().add("mono");
-			cmd.managedProperty().bind(cmd.visibleProperty());
-			top.getChildren().add(cmd);
-
-			val toggle = new ToggleButton("Show command");
-			toggle.setTooltip(new Tooltip("Shows or hides the command that produced this output"));
-			cmd.visibleProperty().bind(toggle.selectedProperty());
-			toggle.selectedProperty().addListener((obs, was, selected) ->
-					toggle.setText(selected ? "Hide command" : "Show command"));
-			showCommand = toggle;
+			commandArea.setText(req.command());
+			FxUtil.show(showCommandButton, true);
+			commandArea.visibleProperty().bind(showCommandButton.selectedProperty());
+			commandArea.managedProperty().bind(showCommandButton.selectedProperty());
+			showCommandButton.textProperty().bind(showCommandButton.selectedProperty()
+					.map(selected -> selected ? "Hide command" : "Show command"));
 		}
 
-		// Editor
+		replaceTooltip.setText("Replaces all highlighted (yellow) parts with \"" + Redactor.REPLACEMENT + "\"");
+
+		// editor
 		area.setParagraphGraphicFactory(LineNumberFactory.get(area));
-		area.getStyleClass().add("output-area");
 		area.replaceText(req.initialText());
 		area.getUndoManager().forgetHistory();
 		area.moveTo(0);
-		val scroll = new VirtualizedScrollPane<>(area);
 
-		// Search bar
-		searchField.setPromptText("Search (Ctrl+F, F3 = next)");
-		HBox.setHgrow(searchField, Priority.ALWAYS);
-		val prev = new Button("▲");
-		val next = new Button("▼");
-		prev.setOnAction(e -> step(-1));
-		next.setOnAction(e -> step(1));
-		searchField.setOnAction(e -> step(1));
-		val searchBar = new HBox(6, new Label("Search:"), searchField, prev, next, searchInfo);
-		searchBar.setAlignment(Pos.CENTER_LEFT);
-
-		// Replace bar
-		replaceField.setPromptText("Text to replace");
-		HBox.setHgrow(replaceField, Priority.ALWAYS);
-		val replace = new Button("Replace");
-		replace.setTooltip(new Tooltip("Replaces all highlighted (yellow) parts with \"" + Redactor.REPLACEMENT + "\""));
-		val always = new Button("Always replace");
-		always.setTooltip(new Tooltip("Like 'Replace' but saves the rule in redactions.json for automatic application in the future"));
-		replace.setOnAction(e -> replaceAll(false));
-		always.setOnAction(e -> replaceAll(true));
-		val replaceBar = new HBox(6, new Label("Replace:"), replaceField, replaceRegex, replaceInfo, replace, always);
-		replaceBar.setAlignment(Pos.CENTER_LEFT);
-
-		status.getStyleClass().add("hint");
-		top.getChildren().addAll(searchBar, replaceBar, status);
-
-		// Bottom area
-		val reason = new TextField();
-		reason.setPromptText("Reason for discarding (optional)");
-		HBox.setHgrow(reason, Priority.ALWAYS);
-		val raw = new Button("Show raw output");
-		raw.setOnAction(e -> showRaw());
-		val discard = new Button("Discard");
-		val send = new Button("Send to Claude");
-		send.setDefaultButton(false);
-		FxUtil.finishWith(discard, future, () -> new OutputDecision(false, null, reason.getText()));
-		FxUtil.finishWith(send, future, () -> new OutputDecision(true, area.getText(), null));
-		val spacer = new Region();
-		HBox.setHgrow(spacer, Priority.SOMETIMES);
-		val bottom = new HBox(8, raw);
-		if (showCommand != null) bottom.getChildren().add(showCommand);
-		bottom.getChildren().addAll(reason, discard, send);
-		bottom.setAlignment(Pos.CENTER_RIGHT);
-
-		val root = new BorderPane(scroll);
-		root.setTop(top);
-		root.setBottom(bottom);
-		BorderPane.setMargin(scroll, new Insets(8, 0, 8, 0));
-		root.setPadding(new Insets(10));
-		top.setSpacing(6);
-
-		stage = FxUtil.stage("SSH-Gateway [" + req.server() + "] – Review Output", root, 1000, 720);
-
-		// Live update (debounced)
+		// live update (debounced)
 		debounce.setOnFinished(e -> refresh());
 		area.plainTextChanges().subscribe(c -> debounce.playFromStart());
 		replaceField.textProperty().addListener((o, a, b) -> debounce.playFromStart());
@@ -190,7 +138,12 @@ final class OutputReviewDialog {
 			searchChanged = true;
 			debounce.playFromStart();
 		});
+	}
 
+	/**
+	 * Ctrl+F focuses the search field, F3 / Shift+F3 jump to the next / previous match.
+	 */
+	private void installShortcuts(Stage stage) {
 		val find = new KeyCodeCombination(KeyCode.F, KeyCombination.SHORTCUT_DOWN);
 		stage.getScene().addEventFilter(KeyEvent.KEY_PRESSED, e -> {
 			if (find.match(e)) {
@@ -202,7 +155,47 @@ final class OutputReviewDialog {
 				e.consume();
 			}
 		});
-		return stage;
+	}
+
+	// ---------- Actions (referenced from the FXML file) ----------
+
+	@FXML
+	private void onSearchNext() {
+		step(1);
+	}
+
+	@FXML
+	private void onSearchPrevious() {
+		step(-1);
+	}
+
+	@FXML
+	private void onReplace() {
+		replaceAll(false);
+	}
+
+	@FXML
+	private void onAlwaysReplace() {
+		replaceAll(true);
+	}
+
+	@FXML
+	private void onDiscard() {
+		FxUtil.finish(area, future, new OutputDecision(false, null, reason.getText()));
+	}
+
+	@FXML
+	private void onSend() {
+		FxUtil.finish(area, future, new OutputDecision(true, area.getText(), null));
+	}
+
+	@FXML
+	private void onShowRaw() {
+		val root = FxUtil.load("RawOutputView.fxml", null);
+		((TextArea) root.lookup("#rawText")).setText(req.rawText());
+		val s = FxUtil.stage("Raw output (unchanged, view-only)", root);
+		s.initOwner(area.getScene().getWindow());
+		s.show();
 	}
 
 	// ---------- Calculate and highlight matches ----------
@@ -235,22 +228,22 @@ final class OutputReviewDialog {
 	 * @return matches, empty list if input is empty, null on error (info label is then set)
 	 */
 	private List<int[]> findMatches(String q, boolean regex, boolean ignoreCase, TextField field, Label info, String text) {
-		field.setStyle("");
+		field.getStyleClass().remove(ERROR_CLASS);
 		if (q.isEmpty()) {
 			info.setText("");
 			return List.of();
 		}
 		try {
-				val p = ignoreCase
+			val p = ignoreCase
 					? Pattern.compile(Pattern.quote(q), Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE)
 					: Redactor.compile(q, regex);
 			return Redactor.findAll(p, text, MAX_MATCHES, REGEX_TIMEOUT_MS);
 		} catch (PatternSyntaxException e) {
-			field.setStyle(ERROR_STYLE);
+			field.getStyleClass().add(ERROR_CLASS);
 			info.setText("Invalid RegEx");
 			return null;
 		} catch (RegexTimeoutException e) {
-			field.setStyle(ERROR_STYLE);
+			field.getStyleClass().add(ERROR_CLASS);
 			info.setText("RegEx too slow");
 			return null;
 		}
@@ -359,14 +352,5 @@ final class OutputReviewDialog {
 		}
 		status.setText(msg + matches.size() + " replacement(s) made.");
 		replaceField.clear();
-	}
-
-	private void showRaw() {
-		val ta = new TextArea(req.rawText());
-		ta.setEditable(false);
-		ta.getStyleClass().add("mono");
-		val s = FxUtil.stage("Raw output (unchanged, view-only)", new BorderPane(ta), 800, 560);
-		s.initOwner(stage);
-		s.show();
 	}
 }

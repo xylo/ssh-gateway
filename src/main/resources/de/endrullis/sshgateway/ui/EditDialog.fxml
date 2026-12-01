@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.TextArea?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.VBox?>
+
+<VBox xmlns="http://javafx.com/javafx" xmlns:fx="http://javafx.com/fxml"
+      fx:controller="de.endrullis.sshgateway.ui.EditDialog"
+      spacing="8" prefWidth="900" prefHeight="620">
+	<padding><Insets top="12" right="12" bottom="12" left="12"/></padding>
+
+	<Label fx:id="headLabel" styleClass="heading"/>
+	<Label fx:id="pathLabel" styleClass="mono"/>
+	<Label fx:id="sudoWarning" wrapText="true" styleClass="warning" visible="false" managed="false"
+	       text="⚠ Warning: sudo (elevated privileges) – the SSH user lacks write permission. On acceptance, the file is written via sudo."/>
+	<Label fx:id="statusLabel" wrapText="true" styleClass="hint"/>
+	<TextArea fx:id="diffArea" editable="false" styleClass="mono" VBox.vgrow="ALWAYS"/>
+	<TextField fx:id="reason" promptText="Reason for rejection (optional – will be passed to Claude)"/>
+	<HBox spacing="8" alignment="CENTER_RIGHT">
+		<Button text="Re-open diff in IntelliJ" onAction="#onReopen"/>
+		<Region HBox.hgrow="ALWAYS"/>
+		<Button text="Reject" onAction="#onReject"/>
+		<Button fx:id="acceptButton" text="Accept" onAction="#onAccept"/>
+	</HBox>
+</VBox>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.scene.control.TextArea?>
+<?import javafx.scene.layout.BorderPane?>
+
+<!-- view-only window showing the unmodified output; opened from the output review dialog -->
+<BorderPane xmlns="http://javafx.com/javafx" xmlns:fx="http://javafx.com/fxml"
+            prefWidth="800" prefHeight="560">
+	<center>
+		<TextArea fx:id="rawText" editable="false" styleClass="mono"/>
+	</center>
+</BorderPane>

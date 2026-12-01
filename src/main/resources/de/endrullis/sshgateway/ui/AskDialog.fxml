@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.TextArea?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.VBox?>
+
+<VBox xmlns="http://javafx.com/javafx" xmlns:fx="http://javafx.com/fxml"
+      fx:controller="de.endrullis.sshgateway.ui.AskDialog"
+      spacing="10" prefWidth="560" prefHeight="360">
+	<padding><Insets top="12" right="12" bottom="12" left="12"/></padding>
+
+	<Label text="Claude has a question" styleClass="heading"/>
+	<Label fx:id="questionLabel" wrapText="true"/>
+	<TextArea fx:id="answer" wrapText="true" promptText="Your answer …" VBox.vgrow="ALWAYS"/>
+	<HBox spacing="8" alignment="CENTER_RIGHT">
+		<Button text="Do not answer" onAction="#onNoAnswer"/>
+		<Button text="Send answer" onAction="#onSend"/>
+	</HBox>
+</VBox>

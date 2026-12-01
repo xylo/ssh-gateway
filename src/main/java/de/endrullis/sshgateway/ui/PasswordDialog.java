@@ -1,59 +1,64 @@
 package de.endrullis.sshgateway.ui;
 
 import javafx.application.Platform;
-import javafx.geometry.Insets;
-import javafx.geometry.Pos;
-import javafx.scene.control.Button;
+import javafx.fxml.FXML;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
-import javafx.scene.layout.HBox;
-import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
-import lombok.val;
 
 import java.util.concurrent.CompletableFuture;
 
-final class PasswordDialog {
-	private PasswordDialog() {
+/**
+ * Controller for PasswordDialog.fxml: asks for the sudo password of a server.
+ */
+public final class PasswordDialog {
+	private final String server;
+	private final String prompt;
+	private final String errorMessage;
+	private final CompletableFuture<String> future;
+
+	@FXML
+	private Label headLabel;
+	@FXML
+	private Label promptLabel;
+	@FXML
+	private Label errorLabel;
+	@FXML
+	private PasswordField passwordField;
+
+	private PasswordDialog(String server, String prompt, String errorMessage, CompletableFuture<String> future) {
+		this.server = server;
+		this.prompt = prompt;
+		this.errorMessage = errorMessage;
+		this.future = future;
 	}
 
 	/**
 	 * Result: entered password or null if cancelled.
 	 */
 	static Stage create(String server, String prompt, String errorMessage, CompletableFuture<String> future) {
-		val head = new Label("Sudo Authentication Required [" + server + "]");
-		head.getStyleClass().add("heading");
-		val p = new Label(prompt);
-		p.setWrapText(true);
+		return FxUtil.stage("SSH-Gateway [" + server + "] – Sudo Password",
+				FxUtil.load("PasswordDialog.fxml", new PasswordDialog(server, prompt, errorMessage, future)));
+	}
 
-		val root = new VBox(10, head, p);
-		root.setPadding(new Insets(12));
-
+	@FXML
+	private void initialize() {
+		headLabel.setText("Sudo Authentication Required [" + server + "]");
+		promptLabel.setText(prompt);
 		if (errorMessage != null && !errorMessage.isBlank()) {
-			val err = new Label("⚠ " + errorMessage);
-			err.setWrapText(true);
-			err.getStyleClass().add("warning");
-			root.getChildren().add(err);
+			errorLabel.setText("⚠ " + errorMessage);
+			FxUtil.show(errorLabel, true);
 		}
-
-		val passwordField = new PasswordField();
-		passwordField.setPromptText("Sudo password …");
-		passwordField.setOnAction(_ -> {
-			future.complete(passwordField.getText());
-			passwordField.getScene().getWindow().hide();
-		});
-		root.getChildren().add(passwordField);
-
-		val ok = new Button("Authenticate");
-		val cancel = new Button("Cancel");
-		FxUtil.finishWith(ok, future, passwordField::getText);
-		FxUtil.finishWith(cancel, future, () -> null);
-		val buttons = new HBox(8, cancel, ok);
-		buttons.setAlignment(Pos.CENTER_RIGHT);
-		root.getChildren().add(buttons);
-
 		Platform.runLater(passwordField::requestFocus);
+	}
 
-		return FxUtil.stage("SSH-Gateway [" + server + "] – Sudo Password", root, 480, errorMessage != null ? 220 : 180);
+	@FXML
+	private void onAuthenticate() {
+		FxUtil.finish(passwordField, future, passwordField.getText());
+	}
+
+	@FXML
+	private void onCancel() {
+		FxUtil.finish(passwordField, future, null);
 	}
 }
