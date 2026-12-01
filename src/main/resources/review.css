@@ -5,3 +5,4 @@
 .replace-match  { -rtfx-background-color: #ffe066; }
 .search-match   { -rtfx-background-color: #9ad7ff; }
 .search-current { -rtfx-background-color: #ff9f43; }
+.risk-match     { -rtfx-background-color: #ffd6d6; -fx-fill: #b00020; -fx-font-weight: bold; }

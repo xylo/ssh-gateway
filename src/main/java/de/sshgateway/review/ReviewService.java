@@ -1,6 +1,7 @@
 package de.sshgateway.review;
 
 import de.sshgateway.redaction.RedactionStore;
+import de.sshgateway.security.RiskAnalyzer;
 
 import java.util.List;
 
@@ -10,7 +11,12 @@ import java.util.List;
  */
 public interface ReviewService {
 
-	record CommandRequest(String server, String command, String description, List<String> riskFlags) {
+	/**
+	 * @param riskFlags   labels of all risk rules triggered by the command
+	 * @param riskMatches text ranges in the command that triggered a risk rule (for highlighting)
+	 */
+	record CommandRequest(String server, String command, String description, List<String> riskFlags,
+						  List<RiskAnalyzer.Match> riskMatches) {
 	}
 
 	record CommandDecision(Action action, String reason) {

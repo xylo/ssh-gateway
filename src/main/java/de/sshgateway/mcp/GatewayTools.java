@@ -213,7 +213,8 @@ public final class GatewayTools {
 			}
 		}
 		ctx.audit().log("COMMAND-PROPOSED", command);
-		val d = review.approveCommand(new CommandRequest(ctx.name(), command, description, ctx.risk().analyze(command)));
+		val d = review.approveCommand(new CommandRequest(ctx.name(), command, description,
+				ctx.risk().analyze(command), ctx.risk().findMatches(command)));
 		if (d.action() == CommandDecision.Action.REJECT) {
 			ctx.audit().log("COMMAND-REJECTED", command);
 			return ToolResult.error("The user rejected this command on " + ctx.name() + ". It was NOT executed." + reasonSuffix(d.reason()));

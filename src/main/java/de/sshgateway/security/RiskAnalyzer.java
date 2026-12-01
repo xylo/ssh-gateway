@@ -1,5 +1,7 @@
 package de.sshgateway.security;
 
+import lombok.val;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -41,7 +43,43 @@ public final class RiskAnalyzer {
 	public List<String> analyze(String command) {
 		List<String> flags = new ArrayList<>();
 		for (Rule r : rules) if (r.pattern().matcher(command).find()) flags.add(r.label());
-		for (String h : pathHints) if (command.contains(h)) flags.add("May reference a denied path: " + h);
+		for (String h : pathHints) if (command.contains(h)) flags.add(pathHintLabel(h));
 		return flags;
+	}
+
+	/**
+	 * A text range in the command that triggered a rule.
+	 *
+	 * @param start inclusive start index
+	 * @param end   exclusive end index
+	 * @param label the label of the triggering rule
+	 */
+	public record Match(int start, int end, String label) {
+	}
+
+	/**
+	 * Finds all text ranges in the command that trigger a rule, e.g. for highlighting in the approval dialog.
+	 */
+	public List<Match> findMatches(String command) {
+		List<Match> matches = new ArrayList<>();
+		for (Rule r : rules) {
+			val m = r.pattern().matcher(command);
+			while (m.find()) {
+				if (m.end() > m.start()) {
+					matches.add(new Match(m.start(), m.end(), r.label()));
+				}
+			}
+		}
+		for (String h : pathHints) {
+			if (h.isEmpty()) continue;
+			for (int i = command.indexOf(h); i >= 0; i = command.indexOf(h, i + 1)) {
+				matches.add(new Match(i, i + h.length(), pathHintLabel(h)));
+			}
+		}
+		return matches;
+	}
+
+	private static String pathHintLabel(String hint) {
+		return "May reference a denied path: " + hint;
 	}
 }
