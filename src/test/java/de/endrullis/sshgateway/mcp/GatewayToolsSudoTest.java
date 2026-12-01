@@ -339,6 +339,7 @@ class GatewayToolsSudoTest {
 		assertEquals("sudo -n -v", ssh.calls.getFirst().command());
 		assertEquals(List.of("sudo-read /etc/protected.conf"), ssh.fileOps);
 		assertTrue(review.outputRequests.getFirst().title().contains("via sudo"));
+		assertNull(review.outputRequests.getFirst().command(), "file reads have no originating command");
 	}
 
 	@Test

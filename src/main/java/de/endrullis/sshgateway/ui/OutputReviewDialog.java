@@ -14,6 +14,7 @@ import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
+import javafx.scene.control.ToggleButton;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCodeCombination;
@@ -100,6 +101,25 @@ final class OutputReviewDialog {
 			top.getChildren().add(warn);
 		}
 
+		// Original command (hidden until requested via the "Show command" button)
+		ToggleButton showCommand = null;
+		if (req.command() != null) {
+			val cmd = new TextArea(req.command());
+			cmd.setEditable(false);
+			cmd.setWrapText(true);
+			cmd.setPrefRowCount(3);
+			cmd.getStyleClass().add("mono");
+			cmd.managedProperty().bind(cmd.visibleProperty());
+			top.getChildren().add(cmd);
+
+			val toggle = new ToggleButton("Show command");
+			toggle.setTooltip(new Tooltip("Shows or hides the command that produced this output"));
+			cmd.visibleProperty().bind(toggle.selectedProperty());
+			toggle.selectedProperty().addListener((obs, was, selected) ->
+					toggle.setText(selected ? "Hide command" : "Show command"));
+			showCommand = toggle;
+		}
+
 		// Editor
 		area.setParagraphGraphicFactory(LineNumberFactory.get(area));
 		area.getStyleClass().add("output-area");
@@ -147,7 +167,9 @@ final class OutputReviewDialog {
 		FxUtil.finishWith(send, future, () -> new OutputDecision(true, area.getText(), null));
 		val spacer = new Region();
 		HBox.setHgrow(spacer, Priority.SOMETIMES);
-		val bottom = new HBox(8, raw, reason, discard, send);
+		val bottom = new HBox(8, raw);
+		if (showCommand != null) bottom.getChildren().add(showCommand);
+		bottom.getChildren().addAll(reason, discard, send);
 		bottom.setAlignment(Pos.CENTER_RIGHT);
 
 		val root = new BorderPane(scroll);

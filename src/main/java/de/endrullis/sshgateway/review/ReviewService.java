@@ -30,8 +30,10 @@ public interface ReviewService {
 	 * @param autoReplacements number of automatic replacements made
 	 * @param warning          note (e.g., rule could not be applied) or null
 	 * @param store            the server's redaction store for saving "Always replace" rules
+	 * @param command          the command that produced the output, or null if it does not stem from a command
 	 */
-	record OutputRequest(String server, String title, String rawText, String initialText, int autoReplacements, String warning, RedactionStore store) {
+	record OutputRequest(String server, String title, String rawText, String initialText, int autoReplacements, String warning,
+						 RedactionStore store, String command) {
 	}
 
 	record OutputDecision(boolean send, String text, String reason) {

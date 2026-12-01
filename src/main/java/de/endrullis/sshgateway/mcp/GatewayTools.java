@@ -229,7 +229,7 @@ public final class GatewayTools {
 		ctx.audit().log(d.action() == CommandDecision.Action.EXECUTE_HELD ? "COMMAND-EXECUTED-HELD" : "COMMAND-EXECUTED", command);
 		val r = ctx.ssh().exec(command, timeout);
 		return deliver(ctx, "Output from: " + shorten(command), formatExec(r, timeout),
-				d.action() == CommandDecision.Action.EXECUTE_HELD);
+				d.action() == CommandDecision.Action.EXECUTE_HELD, command);
 	}
 
 	private boolean ensureSudoValidated(ServerContext ctx) throws Exception {
@@ -302,7 +302,7 @@ public final class GatewayTools {
 		} catch (CharacterCodingException e) {
 			return ToolResult.error("The file is not valid UTF-8 text (binary file?).");
 		}
-		return deliver(ctx, "Read file" + (sudo ? " (via sudo)" : "") + ": " + path, text, true);
+		return deliver(ctx, "Read file" + (sudo ? " (via sudo)" : "") + ": " + path, text, true, null);
 	}
 
 	/**
@@ -354,7 +354,7 @@ public final class GatewayTools {
 					.append("  ").append(e.directory() ? "" : e.size() + " B  ")
 					.append(Instant.ofEpochSecond(e.mtimeEpochSeconds())).append('\n');
 		}
-		return deliver(ctx, "Directory" + (sudo ? " (via sudo)" : "") + ": " + path, sb.isEmpty() ? "(empty)\n" : sb.toString(), true);
+		return deliver(ctx, "Directory" + (sudo ? " (via sudo)" : "") + ": " + path, sb.isEmpty() ? "(empty)\n" : sb.toString(), true, null);
 	}
 
 	private ToolResult editFile(JsonNode a) throws Exception {
@@ -493,12 +493,17 @@ public final class GatewayTools {
 
 	// ---------- Output review ----------
 
-	private ToolResult deliver(ServerContext ctx, String title, String text, boolean forceReview) throws InterruptedException {
+	/**
+	 * Delivers output to Claude, letting the user review it first if required.
+	 *
+	 * @param command the command that produced the output (can be shown in the review dialog), or null
+	 */
+	private ToolResult deliver(ServerContext ctx, String title, String text, boolean forceReview, String command) throws InterruptedException {
 		val red = ctx.redactions().apply(text);
 		boolean mustReview = forceReview || !red.warnings().isEmpty();
 		if (!mustReview) return ToolResult.ok(red.text());
 		val warning = red.warnings().isEmpty() ? null : String.join("\n", red.warnings());
-		val d = review.reviewOutput(new OutputRequest(ctx.name(), title, text, red.text(), red.count(), warning, ctx.redactions()));
+		val d = review.reviewOutput(new OutputRequest(ctx.name(), title, text, red.text(), red.count(), warning, ctx.redactions(), command));
 		if (!d.send()) {
 			ctx.audit().log("OUTPUT-WITHHELD", title);
 			return ToolResult.error("The user withheld this output on " + ctx.name() + "." + reasonSuffix(d.reason()));
