@@ -8,6 +8,8 @@ import de.endrullis.sshgateway.security.RiskAnalyzer;
 import javafx.application.Platform;
 import javafx.scene.Node;
 import javafx.scene.control.Labeled;
+import javafx.scene.control.SplitPane;
+import javafx.scene.control.ToggleButton;
 import javafx.scene.control.TextInputControl;
 import javafx.stage.Stage;
 import lombok.val;
@@ -50,7 +52,10 @@ public class DialogFxmlTest {
 		val result = new CompletableFuture<Stage>();
 		Platform.runLater(() -> {
 			try {
-				result.complete(factory.get());
+				val stage = factory.get();
+				// creates the skins, so that lookup() also finds nodes inside skinned controls like SplitPane
+				stage.getScene().getRoot().applyCss();
+				result.complete(stage);
 			} catch (Throwable t) {
 				result.completeExceptionally(t);
 			}
@@ -123,8 +128,39 @@ public class DialogFxmlTest {
 				new OutputRequest("srv", "Output", "raw", "initial", 0, null, null, "ls -l"),
 				null, new CompletableFuture<>()));
 		assertEquals("initial", text(stage, "area"));
+		val toggle = (ToggleButton) lookup(stage, "showCommandButton");
+		val split = (SplitPane) lookup(stage, "splitPane");
+		assertTrue(toggle.isVisible());
+		// command area is only part of the split pane while shown
+		assertEquals(1, split.getItems().size());
+
+		onFx(() -> toggle.setSelected(true));
+		assertEquals(2, split.getItems().size());
 		assertEquals("ls -l", text(stage, "commandArea"));
-		assertTrue(lookup(stage, "showCommandButton").isVisible());
-		assertFalse(lookup(stage, "commandArea").isVisible());
+		assertEquals("Hide command", toggle.getText());
+
+		onFx(() -> toggle.setSelected(false));
+		assertEquals(1, split.getItems().size());
+	}
+
+	/**
+	 * Runs the action on the JavaFX application thread and waits until it has finished,
+	 * so that subsequent assertions see its effects.
+	 * Exceptions thrown by the action are rethrown (wrapped in an {@link java.util.concurrent.ExecutionException}).
+	 *
+	 * @param action the action to run, e.g. changing the state of a control
+	 * @throws java.util.concurrent.TimeoutException if the action does not finish within 10 seconds
+	 */
+	private static void onFx(Runnable action) throws Exception {
+		val done = new CompletableFuture<Void>();
+		Platform.runLater(() -> {
+			try {
+				action.run();
+				done.complete(null);
+			} catch (Throwable t) {
+				done.completeExceptionally(t);
+			}
+		});
+		done.get(10, TimeUnit.SECONDS);
 	}
 }

@@ -7,9 +7,11 @@ import de.endrullis.sshgateway.redaction.RegexTimeoutException;
 import de.endrullis.sshgateway.review.ReviewService.OutputDecision;
 import de.endrullis.sshgateway.review.ReviewService.OutputRequest;
 import javafx.animation.PauseTransition;
+import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
+import javafx.scene.control.SplitPane;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleButton;
@@ -18,7 +20,9 @@ import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.KeyCombination;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.text.Text;
 import javafx.stage.Stage;
+import javafx.stage.WindowEvent;
 import javafx.util.Duration;
 import lombok.val;
 import org.fxmisc.richtext.CodeArea;
@@ -44,6 +48,12 @@ public final class OutputReviewDialog {
 	private static final int MAX_MATCHES = 5000;
 	private static final long REGEX_TIMEOUT_MS = 2000;
 	private static final String ERROR_CLASS = "input-error";
+	/** maximum share of the split pane's height the command area takes when fitted automatically */
+	private static final double MAX_COMMAND_FRACTION = 0.6;
+	/** inner padding of the TextArea's content region, which is not part of its insets */
+	private static final double COMMAND_AREA_EXTRA_HEIGHT = 24;
+	/** height of the split pane divider (default Modena style) */
+	private static final double DIVIDER_HEIGHT = 6;
 
 	private static final byte REPLACE = 1, SEARCH = 2, CURRENT = 4;
 
@@ -62,6 +72,8 @@ public final class OutputReviewDialog {
 	private TextArea commandArea;
 	@FXML
 	private ToggleButton showCommandButton;
+	@FXML
+	private SplitPane splitPane;
 	@FXML
 	private CodeArea area;
 	@FXML
@@ -85,6 +97,8 @@ public final class OutputReviewDialog {
 	private List<int[]> searchMatches = List.of();
 	private int currentSearch = -1;
 	private boolean searchChanged;
+	/** divider position last used for the command area, or -1 to fit it to the command's lines */
+	private double commandDivider = -1;
 
 	private OutputReviewDialog(OutputRequest req, RedactionStore store, CompletableFuture<OutputDecision> future) {
 		this.req = req;
@@ -97,6 +111,8 @@ public final class OutputReviewDialog {
 		val stage = FxUtil.stage("SSH-Gateway [" + req.server() + "] – Review Output",
 				FxUtil.load("OutputReviewDialog.fxml", controller));
 		controller.installShortcuts(stage);
+		// the editor's viewport is laid out before it gets its final height, which may leave it scrolled down
+		stage.addEventHandler(WindowEvent.WINDOW_SHOWN, e -> Platform.runLater(() -> controller.area.showParagraphAtTop(0)));
 		return stage;
 	}
 
@@ -114,11 +130,12 @@ public final class OutputReviewDialog {
 		// original command (hidden until requested via the "Show command" button)
 		if (req.command() != null) {
 			commandArea.setText(req.command());
+			// keep the command area's height when the window is resized; only the output area grows
+			SplitPane.setResizableWithParent(commandArea, false);
 			FxUtil.show(showCommandButton, true);
-			commandArea.visibleProperty().bind(showCommandButton.selectedProperty());
-			commandArea.managedProperty().bind(showCommandButton.selectedProperty());
 			showCommandButton.textProperty().bind(showCommandButton.selectedProperty()
 					.map(selected -> selected ? "Hide command" : "Show command"));
+			showCommandButton.selectedProperty().addListener((obs, was, selected) -> setCommandVisible(selected));
 		}
 
 		replaceTooltip.setText("Replaces all highlighted (yellow) parts with \"" + Redactor.REPLACEMENT + "\"");
@@ -155,6 +172,43 @@ public final class OutputReviewDialog {
 				e.consume();
 			}
 		});
+	}
+
+	// ---------- Command area ----------
+
+	/**
+	 * Shows or hides the command area above the output.
+	 * When shown for the first time, it is sized to fit all lines of the command;
+	 * afterwards the divider position chosen by the user is kept.
+	 */
+	private void setCommandVisible(boolean visible) {
+		val items = splitPane.getItems();
+		if (visible) {
+			if (!items.contains(commandArea)) items.addFirst(commandArea);
+			splitPane.setDividerPosition(0, commandDivider >= 0 ? commandDivider : fittingDividerPosition());
+		} else if (items.contains(commandArea)) {
+			commandDivider = splitPane.getDividerPositions()[0];
+			items.remove(commandArea);
+		}
+	}
+
+	/**
+	 * @return the divider position at which the command area shows all (wrapped) lines of the command,
+	 * limited to {@link #MAX_COMMAND_FRACTION} of the available height
+	 */
+	private double fittingDividerPosition() {
+		val splitInsets = splitPane.getInsets();
+		val available = splitPane.getHeight() - splitInsets.getTop() - splitInsets.getBottom();
+		if (available <= 0) return 0.3;
+		commandArea.applyCss();
+		val insets = commandArea.getInsets();
+		// measure the text with the area's font, wrapped at the area's content width (minus scrollbar and padding)
+		val text = new Text(req.command());
+		text.setFont(commandArea.getFont());
+		text.setWrappingWidth(Math.max(50, splitPane.getWidth() - insets.getLeft() - insets.getRight() - 40));
+		val needed = text.getLayoutBounds().getHeight() + insets.getTop() + insets.getBottom()
+				+ COMMAND_AREA_EXTRA_HEIGHT + DIVIDER_HEIGHT / 2;
+		return Math.min(needed / available, MAX_COMMAND_FRACTION);
 	}
 
 	// ---------- Actions (referenced from the FXML file) ----------

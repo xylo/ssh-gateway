@@ -4,6 +4,7 @@
 <?import javafx.scene.control.Button?>
 <?import javafx.scene.control.CheckBox?>
 <?import javafx.scene.control.Label?>
+<?import javafx.scene.control.SplitPane?>
 <?import javafx.scene.control.TextArea?>
 <?import javafx.scene.control.TextField?>
 <?import javafx.scene.control.ToggleButton?>
@@ -26,9 +27,6 @@
 			<Label fx:id="titleLabel" styleClass="heading"/>
 			<Label fx:id="infoLabel" styleClass="hint"/>
 			<Label fx:id="warningLabel" wrapText="true" styleClass="warning" visible="false" managed="false"/>
-			<!-- original command, shown on demand via the "Show command" toggle -->
-			<TextArea fx:id="commandArea" editable="false" wrapText="true" prefRowCount="3" styleClass="mono"
-			          visible="false" managed="false"/>
 
 			<HBox spacing="6" alignment="CENTER_LEFT">
 				<Label text="Search:"/>
@@ -62,11 +60,17 @@
 	</top>
 
 	<center>
-		<VirtualizedScrollPane>
-			<content>
-				<CodeArea fx:id="area" styleClass="output-area"/>
-			</content>
-		</VirtualizedScrollPane>
+		<!-- the command area is inserted above the output on demand ("Show command"); the divider is user-adjustable -->
+		<SplitPane fx:id="splitPane" orientation="VERTICAL">
+			<fx:define>
+				<TextArea fx:id="commandArea" editable="false" wrapText="true" styleClass="mono" minHeight="30"/>
+			</fx:define>
+			<VirtualizedScrollPane>
+				<content>
+					<CodeArea fx:id="area" styleClass="output-area"/>
+				</content>
+			</VirtualizedScrollPane>
+		</SplitPane>
 	</center>
 
 	<bottom>
