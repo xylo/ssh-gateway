@@ -21,6 +21,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -40,7 +41,7 @@ public final class UiMain {
 		Files.createDirectories(home);
 		val cfg = GatewayConfig.load(home);
 
-		setupTrayIcon(cfg);
+		setupTrayIcon(cfg, home);
 
 		val fxReady = new CountDownLatch(1);
 		Platform.startup(fxReady::countDown);
@@ -100,9 +101,9 @@ public final class UiMain {
 	}
 
 	/**
-	 * Sets up the system tray icon with a tray menu to close the app.
+	 * Sets up the system tray icon with a tray menu to open the configuration directory and to close the app.
 	 */
-	private static void setupTrayIcon(GatewayConfig cfg) {
+	private static void setupTrayIcon(GatewayConfig cfg, Path home) {
 		if (!SystemTray.isSupported()) {
 			return;
 		}
@@ -114,6 +115,19 @@ public final class UiMain {
 		trayIcon.setToolTip(tooltip);
 
 		val popup = new PopupMenu();
+		val configDirItem = new MenuItem("Open configuration directory");
+		configDirItem.addActionListener(e -> Thread.ofVirtual().name("open-config-dir").start(() -> {
+			try {
+				FileManager.open(home);
+			} catch (IOException ex) {
+				System.err.println("Could not open configuration directory: " + ex.getMessage());
+				trayIcon.displayMessage("SSH Gateway", "Could not open configuration directory:\n" + home,
+						TrayIcon.MessageType.ERROR);
+			}
+		}));
+		popup.add(configDirItem);
+		popup.addSeparator();
+
 		val exitItem = new MenuItem("Exit");
 		exitItem.addActionListener(e -> System.exit(0));
 		popup.add(exitItem);
