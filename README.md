@@ -86,10 +86,11 @@ Expected output: `ssh-gateway UI ready for ... / Waiting for bridge connections 
 | `keyFile` | Per Server | Private key file; if omitted: default key under `~/.ssh` |
 | `knownHostsFile` | Per Server / Global | Default: `~/.ssh/known_hosts` (host must already be listed there → connect once via `ssh` first) |
 | `ideaCommand` | Global | Default `idea`; on Windows e.g. `idea64.exe`/`idea.bat`; empty = disabled |
-| `denyPaths` | Per Server / Global | Replaces default deny list (`.env`, `*.pem`, `.ssh/**`, `/etc/shadow` …) |
-| `extraRiskPatterns` | Per Server / Global | Additional regexes that flag commands as suspicious in the dialog |
-| `blockedCommandPatterns` | Per Server / Global | Regexes; matching commands are rejected without a dialog |
-| `defaultTimeoutSeconds`, `maxOutputBytes`, `maxFileBytes` | Per Server / Global | Limits (default: 120 s / 1 MB / 512 KB) |
+| `denyPaths` | Per Server / Global | Replaces default deny list (`.env`, `*.pem`, `.ssh/**`, `/etc/shadow` …); a server's list replaces the global one |
+| `extraRiskPatterns` | Per Server / Global | Additional regexes that flag commands as suspicious in the dialog; global and server entries are combined |
+| `blockedCommandPatterns` | Per Server / Global | Regexes; matching commands are rejected without a dialog; global and server entries are combined |
+| `extraSensitiveWords` | Per Server / Global | Additional words (literal, case-insensitive, also inside identifiers) highlighted in the output review dialog besides the built-in ones (`password`, `secret`, `token`, `geheim` …); global and server entries are combined |
+| `defaultTimeoutSeconds`, `maxOutputBytes`, `maxFileBytes` | Per Server / Global | Limits (default: 120 s / 1 MB / 512 KB); server values override global ones |
 | `bridgePort` | Global | Local port between UI and bridge (default `51823`, `127.0.0.1` only) |
 
 Passwords don't belong in `config.json`:

@@ -1,6 +1,7 @@
 package de.endrullis.sshgateway.review;
 
 import de.endrullis.sshgateway.redaction.RedactionStore;
+import de.endrullis.sshgateway.redaction.SensitiveWords;
 import de.endrullis.sshgateway.security.RiskAnalyzer;
 
 import java.util.List;
@@ -31,9 +32,10 @@ public interface ReviewService {
 	 * @param warning          note (e.g., rule could not be applied) or null
 	 * @param store            the server's redaction store for saving "Always replace" rules
 	 * @param command          the command that produced the output, or null if it does not stem from a command
+	 * @param sensitiveWords   words to highlight in the output, or null for the built-in ones
 	 */
 	record OutputRequest(String server, String title, String rawText, String initialText, int autoReplacements, String warning,
-						 RedactionStore store, String command) {
+						 RedactionStore store, String command, SensitiveWords sensitiveWords) {
 	}
 
 	record OutputDecision(boolean send, String text, String reason) {

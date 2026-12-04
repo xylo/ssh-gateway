@@ -125,7 +125,7 @@ public class DialogFxmlTest {
 	@Test
 	void outputReviewDialog() throws Exception {
 		val stage = build(() -> OutputReviewDialog.create(
-				new OutputRequest("srv", "Output", "raw", "initial", 0, null, null, "ls -l"),
+				new OutputRequest("srv", "Output", "raw", "initial", 0, null, null, "ls -l", null),
 				null, new CompletableFuture<>()));
 		assertEquals("initial", text(stage, "area"));
 		val toggle = (ToggleButton) lookup(stage, "showCommandButton");

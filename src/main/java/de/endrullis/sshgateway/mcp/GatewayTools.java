@@ -503,7 +503,7 @@ public final class GatewayTools {
 		boolean mustReview = forceReview || !red.warnings().isEmpty();
 		if (!mustReview) return ToolResult.ok(red.text());
 		val warning = red.warnings().isEmpty() ? null : String.join("\n", red.warnings());
-		val d = review.reviewOutput(new OutputRequest(ctx.name(), title, text, red.text(), red.count(), warning, ctx.redactions(), command));
+		val d = review.reviewOutput(new OutputRequest(ctx.name(), title, text, red.text(), red.count(), warning, ctx.redactions(), command, ctx.sensitiveWords()));
 		if (!d.send()) {
 			ctx.audit().log("OUTPUT-WITHHELD", title);
 			return ToolResult.error("The user withheld this output on " + ctx.name() + "." + reasonSuffix(d.reason()));

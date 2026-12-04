@@ -2,6 +2,7 @@ package de.endrullis.sshgateway.server;
 
 import de.endrullis.sshgateway.config.ServerConfig;
 import de.endrullis.sshgateway.redaction.RedactionStore;
+import de.endrullis.sshgateway.redaction.SensitiveWords;
 import de.endrullis.sshgateway.security.AuditLog;
 import de.endrullis.sshgateway.security.Backups;
 import de.endrullis.sshgateway.security.PathPolicy;
@@ -29,6 +30,7 @@ public final class ServerContext implements AutoCloseable {
 	private final Backups backups;
 	private final AuditLog audit;
 	private final List<Pattern> blockedPatterns;
+	private final SensitiveWords sensitiveWords;
 
 	public ServerContext(String name, ServerConfig config, SshConnection ssh, RedactionStore redactions,
 						 PathPolicy policy, RiskAnalyzer risk, Backups backups, AuditLog audit,
@@ -42,6 +44,7 @@ public final class ServerContext implements AutoCloseable {
 		this.backups = backups;
 		this.audit = audit;
 		this.blockedPatterns = blockedPatterns == null ? List.of() : List.copyOf(blockedPatterns);
+		this.sensitiveWords = new SensitiveWords(config.extraSensitiveWords());
 	}
 
 	public static ServerContext create(Path home, ServerConfig config) throws IOException {
@@ -94,6 +97,11 @@ public final class ServerContext implements AutoCloseable {
 
 	public AuditLog audit() {
 		return audit;
+	}
+
+	/** Words highlighted in the output review dialog (built-in ones plus those from the configuration). */
+	public SensitiveWords sensitiveWords() {
+		return sensitiveWords;
 	}
 
 	public List<Pattern> blockedPatterns() {

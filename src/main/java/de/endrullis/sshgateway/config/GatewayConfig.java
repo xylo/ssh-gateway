@@ -2,6 +2,7 @@ package de.endrullis.sshgateway.config;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import lombok.val;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -27,7 +28,9 @@ public record GatewayConfig(
 		int bridgePort,
 		List<String> denyPaths,
 		List<String> extraRiskPatterns,
-		List<String> blockedCommandPatterns) {
+		List<String> blockedCommandPatterns,
+		List<String> extraSensitiveWords,
+		String knownHostsFile) {
 
 	public static final List<String> DEFAULT_DENY_PATHS = List.of(
 			"**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/*.p12", "**/*.pfx", "**/*.jks", "**/*.kdbx",
@@ -40,16 +43,6 @@ public record GatewayConfig(
 		if (servers == null || servers.isEmpty()) {
 			throw new IllegalArgumentException("config.json: No servers configured.");
 		}
-		Map<String, ServerConfig> namedServers = new LinkedHashMap<>();
-		for (var entry : servers.entrySet()) {
-			String name = entry.getKey();
-			ServerConfig sc = entry.getValue();
-			if (sc != null && (sc.name() == null || !sc.name().equals(name))) {
-				sc = sc.withName(name);
-			}
-			namedServers.put(name, sc);
-		}
-		servers = Collections.unmodifiableMap(namedServers);
 		if (defaultServer != null && !servers.containsKey(defaultServer)) {
 			throw new IllegalArgumentException("config.json: defaultServer '" + defaultServer + "' not found in configured servers.");
 		}
@@ -61,9 +54,28 @@ public record GatewayConfig(
 		if (maxOutputBytes <= 0) maxOutputBytes = 1_000_000;
 		if (maxFileBytes <= 0) maxFileBytes = 512 * 1024;
 		if (bridgePort <= 0) bridgePort = 51823;
+		if (knownHostsFile != null && knownHostsFile.isBlank()) knownHostsFile = null;
 		denyPaths = denyPaths == null ? DEFAULT_DENY_PATHS : List.copyOf(denyPaths);
 		extraRiskPatterns = extraRiskPatterns == null ? List.of() : List.copyOf(extraRiskPatterns);
 		blockedCommandPatterns = blockedCommandPatterns == null ? List.of() : List.copyOf(blockedCommandPatterns);
+		extraSensitiveWords = extraSensitiveWords == null ? List.of() : List.copyOf(extraSensitiveWords);
+
+		// servers inherit the global settings they do not define themselves
+		val defaults = new ServerConfig.Defaults(knownHostsFile, denyPaths, extraRiskPatterns, blockedCommandPatterns,
+				extraSensitiveWords, defaultTimeoutSeconds, maxOutputBytes, maxFileBytes);
+		Map<String, ServerConfig> namedServers = new LinkedHashMap<>();
+		for (var entry : servers.entrySet()) {
+			String name = entry.getKey();
+			ServerConfig sc = entry.getValue();
+			if (sc == null) {
+				throw new IllegalArgumentException("config.json: Server '" + name + "' has no configuration.");
+			}
+			if (sc.name() == null || !sc.name().equals(name)) {
+				sc = sc.withName(name);
+			}
+			namedServers.put(name, sc.inherit(defaults));
+		}
+		servers = Collections.unmodifiableMap(namedServers);
 	}
 
 	public static Path homeDir() {

@@ -169,14 +169,14 @@ class GatewayToolsSudoTest {
 
 		serverCfg = new ServerConfig(
 				"testserver", "test.example.com", 22, "testuser", null, null,
-				List.of(), List.of(), List.of(),
+				List.of(), List.of(), List.of(), List.of(),
 				30, 100_000, 100_000
 		);
 
 		cfg = new GatewayConfig(
 				Map.of("testserver", serverCfg), "testserver", "idea",
 				30, 100_000, 100_000, 51823,
-				List.of(), List.of(), List.of()
+				List.of(), List.of(), List.of(), List.of(), null
 		);
 
 		ssh = new TestSshConnection(serverCfg);

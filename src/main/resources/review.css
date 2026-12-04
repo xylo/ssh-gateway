@@ -8,6 +8,13 @@
 .replace-match  { -rtfx-background-color: #ffe066; }
 .search-match   { -rtfx-background-color: #9ad7ff; }
 .search-current { -rtfx-background-color: #ff9f43; }
+/* words that often appear next to secrets (SensitiveWords): text color and underline only,
+   so that they combine with the search/replace background colors */
+.code-area .text.sensitive-word {
+	-fx-fill: #c00020; -fx-font-weight: bold;
+	-rtfx-underline-color: #c00020; -rtfx-underline-width: 1.5; -rtfx-underline-dash-array: 3 2;
+}
+.sensitive-info { -fx-text-fill: #c00020; }
 
 /* shell syntax highlighting (ShellHighlighter) */
 .code-area .text.sh-comment  { -fx-fill: #8c8c8c; -fx-font-style: italic; }

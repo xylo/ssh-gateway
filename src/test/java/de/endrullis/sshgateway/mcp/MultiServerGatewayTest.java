@@ -103,8 +103,8 @@ class MultiServerGatewayTest {
 		srv1Dir.mkdirs();
 		srv2Dir.mkdirs();
 
-		ServerConfig cfg1 = new ServerConfig("web", "web.example.org", 22, "deploy", null, null, List.of(), List.of(), List.of(), 30, 100_000, 100_000);
-		ServerConfig cfg2 = new ServerConfig("db", "db.example.org", 22, "postgres", null, null, List.of(), List.of(), List.of(), 30, 100_000, 100_000);
+		ServerConfig cfg1 = new ServerConfig("web", "web.example.org", 22, "deploy", null, null, List.of(), List.of(), List.of(), List.of(), 30, 100_000, 100_000);
+		ServerConfig cfg2 = new ServerConfig("db", "db.example.org", 22, "postgres", null, null, List.of(), List.of(), List.of(), List.of(), 30, 100_000, 100_000);
 
 		ssh1 = new MockSshConnection(cfg1);
 		ssh2 = new MockSshConnection(cfg2);
@@ -209,7 +209,7 @@ class MultiServerGatewayTest {
 
 	@Test
 	void testSshConnectionUnknownHostErrorMessage() {
-		ServerConfig invalidCfg = new ServerConfig("badserver", "this-host-does-not-exist-12345.invalid", 22, "user", null, null, List.of(), List.of(), List.of(), 5, 100_000, 100_000);
+		ServerConfig invalidCfg = new ServerConfig("badserver", "this-host-does-not-exist-12345.invalid", 22, "user", null, null, List.of(), List.of(), List.of(), List.of(), 5, 100_000, 100_000);
 		SshConnection conn = new SshConnection(invalidCfg);
 		IOException ex = assertThrows(IOException.class, () -> conn.exec("ls", 5));
 		assertTrue(ex.getMessage().contains("Cannot resolve host 'this-host-does-not-exist-12345.invalid' for server 'badserver'"));

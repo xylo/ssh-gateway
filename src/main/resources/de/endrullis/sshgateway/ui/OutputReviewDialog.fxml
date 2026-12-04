@@ -26,6 +26,7 @@
 
 			<Label fx:id="titleLabel" styleClass="heading"/>
 			<Label fx:id="infoLabel" styleClass="hint"/>
+			<Label fx:id="sensitiveInfo" wrapText="true" styleClass="sensitive-info" visible="false" managed="false"/>
 			<Label fx:id="warningLabel" wrapText="true" styleClass="warning" visible="false" managed="false"/>
 
 			<HBox spacing="6" alignment="CENTER_LEFT">

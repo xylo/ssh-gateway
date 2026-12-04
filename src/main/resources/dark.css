@@ -50,6 +50,8 @@
 .code-area .text.replace-match  { -rtfx-background-color: #6b5a00; }
 .code-area .text.search-match   { -rtfx-background-color: #1f4f6e; }
 .code-area .text.search-current { -rtfx-background-color: #8a4b00; }
+.code-area .text.sensitive-word { -fx-fill: #ff7b7b; -rtfx-underline-color: #ff7b7b; }
+.sensitive-info { -fx-text-fill: #ff7b7b; }
 
 /* shell syntax highlighting (ShellHighlighter) */
 .code-area .text.sh-comment  { -fx-fill: #7a7e85; -fx-font-style: italic; }

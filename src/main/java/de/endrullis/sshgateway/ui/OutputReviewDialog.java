@@ -4,6 +4,7 @@ import de.endrullis.sshgateway.redaction.RedactionRule;
 import de.endrullis.sshgateway.redaction.RedactionStore;
 import de.endrullis.sshgateway.redaction.Redactor;
 import de.endrullis.sshgateway.redaction.RegexTimeoutException;
+import de.endrullis.sshgateway.redaction.SensitiveWords;
 import de.endrullis.sshgateway.review.ReviewService.OutputDecision;
 import de.endrullis.sshgateway.review.ReviewService.OutputRequest;
 import javafx.animation.PauseTransition;
@@ -55,10 +56,11 @@ public final class OutputReviewDialog {
 	/** height of the split pane divider (default Modena style) */
 	private static final double DIVIDER_HEIGHT = 6;
 
-	private static final byte REPLACE = 1, SEARCH = 2, CURRENT = 4;
+	private static final byte REPLACE = 1, SEARCH = 2, CURRENT = 4, SENSITIVE = 8;
 
 	private final OutputRequest req;
 	private final RedactionStore store;
+	private final SensitiveWords sensitiveWords;
 	private final CompletableFuture<OutputDecision> future;
 	private final PauseTransition debounce = new PauseTransition(Duration.millis(250));
 
@@ -66,6 +68,8 @@ public final class OutputReviewDialog {
 	private Label titleLabel;
 	@FXML
 	private Label infoLabel;
+	@FXML
+	private Label sensitiveInfo;
 	@FXML
 	private Label warningLabel;
 	@FXML
@@ -97,6 +101,7 @@ public final class OutputReviewDialog {
 
 	private List<int[]> replaceMatches = List.of();
 	private List<int[]> searchMatches = List.of();
+	private List<int[]> sensitiveMatches = List.of();
 	private int currentSearch = -1;
 	private boolean searchChanged;
 	/** divider position last used for the command area, or -1 to fit it to the command's lines */
@@ -105,6 +110,7 @@ public final class OutputReviewDialog {
 	private OutputReviewDialog(OutputRequest req, RedactionStore store, CompletableFuture<OutputDecision> future) {
 		this.req = req;
 		this.store = store;
+		this.sensitiveWords = req.sensitiveWords() != null ? req.sensitiveWords() : SensitiveWords.DEFAULT;
 		this.future = future;
 	}
 
@@ -158,6 +164,8 @@ public final class OutputReviewDialog {
 			searchChanged = true;
 			debounce.playFromStart();
 		});
+		// initial highlighting (e.g. of sensitive words) before any edit
+		refresh();
 	}
 
 	/**
@@ -269,6 +277,11 @@ public final class OutputReviewDialog {
 	private void refresh() {
 		val text = area.getText();
 
+		sensitiveMatches = sensitiveWords.find(text, MAX_MATCHES);
+		sensitiveInfo.setText("⚠ " + countText(sensitiveMatches.size())
+				+ " word(s) that often appear next to secrets (e.g. \"password\") are marked in red – please check them.");
+		FxUtil.show(sensitiveInfo, !sensitiveMatches.isEmpty());
+
 		val rq = replaceField.getText();
 		List<int[]> r = findMatches(rq, replaceRegex.isSelected(), false, replaceField, replaceInfo, text);
 		replaceMatches = r == null ? List.of() : r;
@@ -332,6 +345,7 @@ public final class OutputReviewDialog {
 		val flags = new byte[length];
 		mark(flags, replaceMatches, REPLACE);
 		mark(flags, searchMatches, SEARCH);
+		mark(flags, sensitiveMatches, SENSITIVE);
 		if (currentSearch >= 0 && currentSearch < searchMatches.size()) {
 			mark(flags, List.of(searchMatches.get(currentSearch)), CURRENT);
 		}
@@ -357,10 +371,12 @@ public final class OutputReviewDialog {
 
 	private static Collection<String> styleFor(byte f) {
 		if (f == 0) return Collections.emptyList();
-		val s = new ArrayList<String>(3);
+		val s = new ArrayList<String>(4);
 		if ((f & REPLACE) != 0) s.add("replace-match");
 		if ((f & SEARCH) != 0) s.add("search-match");
 		if ((f & CURRENT) != 0) s.add("search-current");
+		// text color and underline only, so that it combines with the background colors above
+		if ((f & SENSITIVE) != 0) s.add("sensitive-word");
 		return s;
 	}
 
