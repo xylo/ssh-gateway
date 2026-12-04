@@ -1,11 +1,23 @@
-.mono, .output-area { -fx-font-family: "Monospaced"; -fx-font-size: 13px; }
+.mono, .output-area, .command-view { -fx-font-family: "Monospaced"; -fx-font-size: 13px; }
 .heading { -fx-font-size: 15px; -fx-font-weight: bold; }
 .description { -fx-font-size: 14px; }
 .warning { -fx-text-fill: #b00020; -fx-font-weight: bold; }
 .hint { -fx-text-fill: #555555; }
 .input-error { -fx-control-inner-background: #ffd6d6; }
+.command-view { -fx-padding: 4 7; }
 .replace-match  { -rtfx-background-color: #ffe066; }
 .search-match   { -rtfx-background-color: #9ad7ff; }
 .search-current { -rtfx-background-color: #ff9f43; }
-.risk-match     { -rtfx-background-color: #ffd6d6; -fx-fill: #b00020; -fx-font-weight: bold; }
+
+/* shell syntax highlighting (ShellHighlighter) */
+.code-area .text.sh-comment  { -fx-fill: #8c8c8c; -fx-font-style: italic; }
+.code-area .text.sh-string   { -fx-fill: #067d17; }
+.code-area .text.sh-variable { -fx-fill: #871094; }
+.code-area .text.sh-keyword  { -fx-fill: #0033b3; -fx-font-weight: bold; }
+.code-area .text.sh-command  { -fx-fill: #00627a; -fx-font-weight: bold; }
+.code-area .text.sh-option   { -fx-fill: #1750eb; }
+.code-area .text.sh-operator { -fx-fill: #a35400; -fx-font-weight: bold; }
+
+/* must come after the syntax rules (same specificity), so that the risk color wins */
+.code-area .text.risk-match  { -rtfx-background-color: #ffd6d6; -fx-fill: #b00020; -fx-font-weight: bold; }
 .risk-popup     { -fx-background-color: #fff8e1; -fx-border-color: #b00020; -fx-padding: 4 6; -fx-text-fill: #b00020; }

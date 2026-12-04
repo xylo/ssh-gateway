@@ -50,6 +50,17 @@
 .code-area .text.replace-match  { -rtfx-background-color: #6b5a00; }
 .code-area .text.search-match   { -rtfx-background-color: #1f4f6e; }
 .code-area .text.search-current { -rtfx-background-color: #8a4b00; }
+
+/* shell syntax highlighting (ShellHighlighter) */
+.code-area .text.sh-comment  { -fx-fill: #7a7e85; -fx-font-style: italic; }
+.code-area .text.sh-string   { -fx-fill: #6aab73; }
+.code-area .text.sh-variable { -fx-fill: #c77dbb; }
+.code-area .text.sh-keyword  { -fx-fill: #cf8e6d; -fx-font-weight: bold; }
+.code-area .text.sh-command  { -fx-fill: #56a8f5; -fx-font-weight: bold; }
+.code-area .text.sh-option   { -fx-fill: #2aacb8; }
+.code-area .text.sh-operator { -fx-fill: #e0a96d; -fx-font-weight: bold; }
+
+/* must come after the syntax rules (same specificity), so that the risk color wins */
 .code-area .text.risk-match     { -rtfx-background-color: #5c1f1f; -fx-fill: #ff8080; }
 
 .risk-popup { -fx-background-color: #3c3f41; -fx-border-color: #ff6b6b; -fx-text-fill: #ff8080; }

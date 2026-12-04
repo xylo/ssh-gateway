@@ -12,15 +12,13 @@ import javafx.stage.Stage;
 import lombok.val;
 import org.fxmisc.richtext.CodeArea;
 import org.fxmisc.richtext.event.MouseOverTextEvent;
-import org.fxmisc.richtext.model.StyleSpansBuilder;
 
 import java.time.Duration;
-import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * Controller for CommandDialog.fxml: approval of a command, with risky parts highlighted.
+ * Controller for CommandDialog.fxml: approval of a command, with shell syntax highlighting and risky parts highlighted.
  */
 public final class CommandDialog {
 	private final CommandRequest req;
@@ -59,7 +57,7 @@ public final class CommandDialog {
 			FxUtil.show(warningLabel, true);
 		}
 		commandArea.replaceText(req.command());
-		highlightRisks(commandArea, req.command(), req.riskMatches());
+		highlight(commandArea, req.command(), req.riskMatches());
 	}
 
 	@FXML
@@ -78,29 +76,14 @@ public final class CommandDialog {
 	}
 
 	/**
-	 * Highlights all risky parts of the command.
-	 * Hovering over a highlighted part shows the labels of the triggering rules.
+	 * Applies shell syntax highlighting and highlights all risky parts of the command.
+	 * A risky character keeps its syntax style class and additionally gets "risk-match";
+	 * the stylesheets define the risk style last, so that it takes precedence.
+	 * Hovering over a risky part shows the labels of the triggering rules.
 	 */
-	private static void highlightRisks(CodeArea area, String command, List<RiskAnalyzer.Match> matches) {
-		if (command.isEmpty() || matches.isEmpty()) return;
-
-		// mark every character covered by at least one match, then build contiguous style spans
-		val risky = new boolean[command.length()];
-		for (val m : matches) {
-			for (int i = Math.max(0, m.start()); i < Math.min(m.end(), risky.length); i++) {
-				risky[i] = true;
-			}
-		}
-		val styleSpansBuilder = new StyleSpansBuilder<Collection<String>>();
-		int i = 0;
-		while (i < risky.length) {
-			boolean r = risky[i];
-			int j = i + 1;
-			while (j < risky.length && risky[j] == r) j++;
-			styleSpansBuilder.add(r ? List.of("risk-match") : List.of(), j - i);
-			i = j;
-		}
-		area.setStyleSpans(0, styleSpansBuilder.create());
+	private static void highlight(CodeArea area, String command, List<RiskAnalyzer.Match> matches) {
+		ShellHighlighter.apply(area, command, matches);
+		if (matches.isEmpty()) return;
 
 		// tooltip-like popup listing the rules that apply at the hovered position
 		val popupLabel = new Label();

@@ -20,11 +20,11 @@ import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.KeyCombination;
 import javafx.scene.input.KeyEvent;
-import javafx.scene.text.Text;
 import javafx.stage.Stage;
 import javafx.stage.WindowEvent;
 import javafx.util.Duration;
 import lombok.val;
+import org.fxmisc.flowless.VirtualizedScrollPane;
 import org.fxmisc.richtext.CodeArea;
 import org.fxmisc.richtext.LineNumberFactory;
 import org.fxmisc.richtext.model.StyleSpans;
@@ -50,8 +50,8 @@ public final class OutputReviewDialog {
 	private static final String ERROR_CLASS = "input-error";
 	/** maximum share of the split pane's height the command area takes when fitted automatically */
 	private static final double MAX_COMMAND_FRACTION = 0.6;
-	/** inner padding of the TextArea's content region, which is not part of its insets */
-	private static final double COMMAND_AREA_EXTRA_HEIGHT = 24;
+	/** safety margin added to the command's measured height, so that no scrollbar appears */
+	private static final double COMMAND_AREA_EXTRA_HEIGHT = 4;
 	/** height of the split pane divider (default Modena style) */
 	private static final double DIVIDER_HEIGHT = 6;
 
@@ -69,7 +69,9 @@ public final class OutputReviewDialog {
 	@FXML
 	private Label warningLabel;
 	@FXML
-	private TextArea commandArea;
+	private VirtualizedScrollPane<CodeArea> commandPane;
+	@FXML
+	private CodeArea commandArea;
 	@FXML
 	private ToggleButton showCommandButton;
 	@FXML
@@ -129,9 +131,10 @@ public final class OutputReviewDialog {
 
 		// original command (hidden until requested via the "Show command" button)
 		if (req.command() != null) {
-			commandArea.setText(req.command());
+			commandArea.replaceText(req.command());
+			ShellHighlighter.apply(commandArea, req.command(), List.of());
 			// keep the command area's height when the window is resized; only the output area grows
-			SplitPane.setResizableWithParent(commandArea, false);
+			SplitPane.setResizableWithParent(commandPane, false);
 			FxUtil.show(showCommandButton, true);
 			showCommandButton.textProperty().bind(showCommandButton.selectedProperty()
 					.map(selected -> selected ? "Hide command" : "Show command"));
@@ -184,15 +187,23 @@ public final class OutputReviewDialog {
 	private void setCommandVisible(boolean visible) {
 		val items = splitPane.getItems();
 		if (visible) {
-			if (!items.contains(commandArea)) items.addFirst(commandArea);
-			splitPane.setDividerPosition(0, commandDivider >= 0 ? commandDivider : fittingDividerPosition());
-		} else if (items.contains(commandArea)) {
+			if (!items.contains(commandPane)) items.addFirst(commandPane);
+			if (commandDivider >= 0) {
+				splitPane.setDividerPosition(0, commandDivider);
+			} else {
+				splitPane.setDividerPosition(0, fittingDividerPosition());
+				// a long command may be left scrolled down by the layout pass used for measuring
+				Platform.runLater(() -> commandArea.showParagraphAtTop(0));
+			}
+		} else if (items.contains(commandPane)) {
 			commandDivider = splitPane.getDividerPositions()[0];
-			items.remove(commandArea);
+			items.remove(commandPane);
 		}
 	}
 
 	/**
+	 * Must be called right after the command area was added to the split pane.
+	 *
 	 * @return the divider position at which the command area shows all (wrapped) lines of the command,
 	 * limited to {@link #MAX_COMMAND_FRACTION} of the available height
 	 */
@@ -200,14 +211,15 @@ public final class OutputReviewDialog {
 		val splitInsets = splitPane.getInsets();
 		val available = splitPane.getHeight() - splitInsets.getTop() - splitInsets.getBottom();
 		if (available <= 0) return 0.3;
-		commandArea.applyCss();
+		// lay out the area at the maximum height, so that it knows its width (line wrapping) and renders all
+		// lines that may fit; then its height estimate is exact
+		splitPane.setDividerPosition(0, MAX_COMMAND_FRACTION);
+		splitPane.applyCss();
+		splitPane.layout();
+		val contentHeight = commandArea.totalHeightEstimateProperty().getValue();
+		if (contentHeight == null) return MAX_COMMAND_FRACTION;
 		val insets = commandArea.getInsets();
-		// measure the text with the area's font, wrapped at the area's content width (minus scrollbar and padding)
-		val text = new Text(req.command());
-		text.setFont(commandArea.getFont());
-		text.setWrappingWidth(Math.max(50, splitPane.getWidth() - insets.getLeft() - insets.getRight() - 40));
-		val needed = text.getLayoutBounds().getHeight() + insets.getTop() + insets.getBottom()
-				+ COMMAND_AREA_EXTRA_HEIGHT + DIVIDER_HEIGHT / 2;
+		val needed = contentHeight + insets.getTop() + insets.getBottom() + COMMAND_AREA_EXTRA_HEIGHT + DIVIDER_HEIGHT / 2;
 		return Math.min(needed / available, MAX_COMMAND_FRACTION);
 	}
 

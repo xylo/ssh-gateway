@@ -63,7 +63,11 @@
 		<!-- the command area is inserted above the output on demand ("Show command"); the divider is user-adjustable -->
 		<SplitPane fx:id="splitPane" orientation="VERTICAL">
 			<fx:define>
-				<TextArea fx:id="commandArea" editable="false" wrapText="true" styleClass="mono" minHeight="30"/>
+				<VirtualizedScrollPane fx:id="commandPane" minHeight="30">
+					<content>
+						<CodeArea fx:id="commandArea" editable="false" wrapText="true" styleClass="command-view"/>
+					</content>
+				</VirtualizedScrollPane>
 			</fx:define>
 			<VirtualizedScrollPane>
 				<content>
