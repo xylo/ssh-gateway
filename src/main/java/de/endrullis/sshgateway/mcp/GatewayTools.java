@@ -11,6 +11,7 @@ import de.endrullis.sshgateway.review.ReviewService.CommandRequest;
 import de.endrullis.sshgateway.review.ReviewService.EditRequest;
 import de.endrullis.sshgateway.review.ReviewService.ElevationRequest;
 import de.endrullis.sshgateway.review.ReviewService.OutputRequest;
+import de.endrullis.sshgateway.server.RunningCommands;
 import de.endrullis.sshgateway.server.ServerContext;
 import de.endrullis.sshgateway.ssh.ExecResult;
 import de.endrullis.sshgateway.ssh.SshConnection;
@@ -58,8 +59,17 @@ public final class GatewayTools {
 	private final Map<String, ServerContext> serverContexts;
 	private final String defaultServer;
 	private final ReviewService review;
+	private final RunningCommands runningCommands;
 
 	public GatewayTools(Map<String, ServerContext> serverContexts, String defaultServer, ReviewService review) {
+		this(serverContexts, defaultServer, review, new RunningCommands());
+	}
+
+	/**
+	 * @param runningCommands registry in which executed commands are tracked while they are running
+	 */
+	public GatewayTools(Map<String, ServerContext> serverContexts, String defaultServer, ReviewService review,
+						RunningCommands runningCommands) {
 		if (serverContexts == null || serverContexts.isEmpty()) {
 			throw new IllegalArgumentException("GatewayTools requires at least one server context.");
 		}
@@ -68,6 +78,7 @@ public final class GatewayTools {
 				? defaultServer
 				: (this.serverContexts.size() == 1 ? this.serverContexts.keySet().iterator().next() : null);
 		this.review = review;
+		this.runningCommands = runningCommands;
 	}
 
 	public static String buildInstructions(Map<String, ServerConfig> servers, String defaultServer) {
@@ -227,7 +238,11 @@ public final class GatewayTools {
 		}
 
 		ctx.audit().log(d.action() == CommandDecision.Action.EXECUTE_HELD ? "COMMAND-EXECUTED-HELD" : "COMMAND-EXECUTED", command);
-		val r = ctx.ssh().exec(command, timeout);
+		ExecResult r;
+		// tracked while running, so that the user can look the command up (tray icon) if it takes long
+		try (val ignored = runningCommands.start(ctx.name(), command, description, timeout)) {
+			r = ctx.ssh().exec(command, timeout);
+		}
 		return deliver(ctx, "Output from: " + shorten(command), formatExec(r, timeout),
 				d.action() == CommandDecision.Action.EXECUTE_HELD, command);
 	}

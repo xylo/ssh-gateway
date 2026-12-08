@@ -7,10 +7,12 @@ import de.endrullis.sshgateway.mcp.GatewayTools;
 import de.endrullis.sshgateway.mcp.McpServer;
 import de.endrullis.sshgateway.mcp.ToolDef;
 import de.endrullis.sshgateway.security.BridgeToken;
+import de.endrullis.sshgateway.server.RunningCommands;
 import de.endrullis.sshgateway.server.ServerContext;
 import javafx.application.Platform;
 import lombok.val;
 
+import java.awt.EventQueue;
 import java.awt.MenuItem;
 import java.awt.PopupMenu;
 import java.awt.SystemTray;
@@ -42,7 +44,8 @@ public final class UiMain {
 		Files.createDirectories(home);
 		val cfg = GatewayConfig.load(home);
 
-		setupTrayIcon(cfg, home);
+		val runningCommands = new RunningCommands();
+		setupTrayIcon(cfg, home, runningCommands);
 
 		val fxReady = new CountDownLatch(1);
 		Platform.startup(fxReady::countDown);
@@ -62,7 +65,7 @@ public final class UiMain {
 		}
 
 		try {
-			val gatewayTools = new GatewayTools(serverContexts, cfg.defaultServer(), review);
+			val gatewayTools = new GatewayTools(serverContexts, cfg.defaultServer(), review, runningCommands);
 			val defs = gatewayTools.definitions();
 			val instructions = GatewayTools.buildInstructions(cfg.servers(), cfg.defaultServer());
 
@@ -104,9 +107,10 @@ public final class UiMain {
 	}
 
 	/**
-	 * Sets up the system tray icon with a tray menu to open the configuration directory and to close the app.
+	 * Sets up the system tray icon with a tray menu to show the running commands, to open the configuration directory
+	 * and to close the app.
 	 */
-	private static void setupTrayIcon(GatewayConfig cfg, Path home) {
+	private static void setupTrayIcon(GatewayConfig cfg, Path home, RunningCommands runningCommands) {
 		if (!SystemTray.isSupported()) {
 			return;
 		}
@@ -118,6 +122,21 @@ public final class UiMain {
 		trayIcon.setToolTip(tooltip);
 
 		val popup = new PopupMenu();
+		val runningItem = new MenuItem(runningItemLabel(0));
+		runningItem.addActionListener(e -> {
+			try {
+				RunningCommandsWindow.show(runningCommands);
+			} catch (IllegalStateException ex) {
+				// JavaFX is not started yet (only possible right after the start of the app)
+				System.err.println("Could not show running commands: " + ex.getMessage());
+			}
+		});
+		// show the number of running commands directly in the menu
+		// (counted in the event thread, so that concurrent changes cannot leave a stale number)
+		runningCommands.addListener(() -> EventQueue.invokeLater(
+				() -> runningItem.setLabel(runningItemLabel(runningCommands.list().size()))));
+		popup.add(runningItem);
+
 		val configDirItem = new MenuItem("Open configuration directory");
 		configDirItem.addActionListener(e -> Thread.ofVirtual().name("open-config-dir").start(() -> {
 			try {
@@ -141,6 +160,10 @@ public final class UiMain {
 		} catch (Exception e) {
 			System.err.println("Could not add tray icon: " + e);
 		}
+	}
+
+	private static String runningItemLabel(int count) {
+		return "Show running commands (" + count + ")";
 	}
 
 	/**

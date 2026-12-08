@@ -5,9 +5,11 @@ import de.endrullis.sshgateway.review.ReviewService.EditRequest;
 import de.endrullis.sshgateway.review.ReviewService.ElevationRequest;
 import de.endrullis.sshgateway.review.ReviewService.OutputRequest;
 import de.endrullis.sshgateway.security.RiskAnalyzer;
+import de.endrullis.sshgateway.server.RunningCommands;
 import javafx.application.Platform;
 import javafx.scene.Node;
 import javafx.scene.control.Labeled;
+import javafx.scene.control.ListView;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.TextInputControl;
@@ -141,6 +143,27 @@ public class DialogFxmlTest {
 
 		onFx(() -> toggle.setSelected(false));
 		assertEquals(1, split.getItems().size());
+	}
+
+	@Test
+	void runningCommandsWindow() throws Exception {
+		val running = new RunningCommands();
+		running.start("web", "sleep 100 # first", "Waits a while", 120);
+		running.start("db", "pg_dump big", null, 600);
+
+		val stage = build(() -> RunningCommandsWindow.create(running));
+		assertEquals(2, ((ListView<?>) lookup(stage, "list")).getItems().size());
+		// the oldest command is selected
+		assertEquals("sleep 100 # first", text(stage, "commandArea"));
+		assertEquals("Waits a while", text(stage, "descriptionLabel"));
+		assertTrue(text(stage, "detailsLabel").startsWith("Server: web"), text(stage, "detailsLabel"));
+	}
+
+	@Test
+	void formatElapsed() {
+		assertEquals("0:05", RunningCommandsWindow.formatElapsed(java.time.Duration.ofSeconds(5)));
+		assertEquals("12:34", RunningCommandsWindow.formatElapsed(java.time.Duration.ofSeconds(754)));
+		assertEquals("2:03:04", RunningCommandsWindow.formatElapsed(java.time.Duration.ofSeconds(7384)));
 	}
 
 	/**

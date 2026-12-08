@@ -12,6 +12,7 @@ import de.endrullis.sshgateway.security.AuditLog;
 import de.endrullis.sshgateway.security.Backups;
 import de.endrullis.sshgateway.security.PathPolicy;
 import de.endrullis.sshgateway.security.RiskAnalyzer;
+import de.endrullis.sshgateway.server.RunningCommands;
 import de.endrullis.sshgateway.server.ServerContext;
 import de.endrullis.sshgateway.ssh.ExecResult;
 import de.endrullis.sshgateway.ssh.SshConnection;
@@ -38,12 +39,14 @@ class GatewayToolsSudoTest {
 	private TestSshConnection ssh;
 	private TestReviewService review;
 	private GatewayTools tools;
+	private RunningCommands runningCommands;
 
 	static class TestSshConnection extends SshConnection {
 		record ExecCall(String command, int timeout, byte[] stdin) {}
 		final List<ExecCall> calls = new ArrayList<>();
 		int sudoValidateExitCode = 1; // Default: sudo -n -v fails (not unlocked)
 		int sudoAuthExitCode = 0;     // Default: sudo -S -p '' -v succeeds
+		Runnable onExec; // called during every exec, e.g. to inspect the running commands
 
 		Access readAccess = Access.OK;
 		Access listAccess = Access.OK;
@@ -101,6 +104,7 @@ class GatewayToolsSudoTest {
 		@Override
 		public ExecResult exec(String command, int timeoutSeconds, byte[] stdin) {
 			calls.add(new ExecCall(command, timeoutSeconds, stdin));
+			if (onExec != null) onExec.run();
 			if ("sudo -n -v".equals(command)) {
 				return new ExecResult(sudoValidateExitCode, "", sudoValidateExitCode == 0 ? "" : "sudo: a password is required", false, false, false);
 			}
@@ -188,7 +192,8 @@ class GatewayToolsSudoTest {
 		Backups backups = new Backups(backupsDir.toPath());
 
 		ServerContext ctx = new ServerContext("testserver", serverCfg, ssh, store, policy, risk, backups, audit, List.of());
-		tools = new GatewayTools(Map.of("testserver", ctx), "testserver", review);
+		runningCommands = new RunningCommands();
+		tools = new GatewayTools(Map.of("testserver", ctx), "testserver", review, runningCommands);
 	}
 
 	private ToolResult callRunCommand(GatewayTools gTools, String command) throws Exception {
@@ -200,6 +205,21 @@ class GatewayToolsSudoTest {
 				.orElseThrow()
 				.handler()
 				.call(args);
+	}
+
+	@Test
+	void testCommandIsTrackedWhileRunning() throws Exception {
+		List<List<RunningCommands.Running>> seen = new ArrayList<>();
+		ssh.onExec = () -> seen.add(runningCommands.list());
+
+		ToolResult res = callRunCommand(tools, "sleep 100");
+		assertFalse(res.isError());
+		assertEquals(1, seen.size());
+		assertEquals(1, seen.getFirst().size());
+		assertEquals("testserver", seen.getFirst().getFirst().server());
+		assertEquals("sleep 100", seen.getFirst().getFirst().command());
+		// removed again after the command has finished
+		assertTrue(runningCommands.list().isEmpty());
 	}
 
 	@Test
