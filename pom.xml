@@ -22,6 +22,14 @@
     <lombok.version>1.18.48</lombok.version>
   </properties>
 
+  <repositories>
+    <!-- jSystemThemeDetector is only published on JitPack, not on Maven Central -->
+    <repository>
+      <id>jitpack.io</id>
+      <url>https://jitpack.io</url>
+    </repository>
+  </repositories>
+
   <dependencies>
     <dependency>
       <groupId>org.openjfx</groupId>
