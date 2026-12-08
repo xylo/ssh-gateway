@@ -15,6 +15,7 @@ import de.endrullis.sshgateway.ssh.ExecResult;
 import de.endrullis.sshgateway.ssh.SshConnection;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
 import java.io.IOException;
@@ -207,8 +208,11 @@ class MultiServerGatewayTest {
 	}
 
 	@Test
-	void testSshConnectionUnknownHostErrorMessage() {
-		ServerConfig invalidCfg = new ServerConfig("badserver", "this-host-does-not-exist-12345.invalid", 22, "user", null, null, List.of(), List.of(), List.of(), List.of(), 5, 100_000, 100_000);
+	void testSshConnectionUnknownHostErrorMessage(@TempDir File tmp) throws IOException {
+		// own (empty) known_hosts file, so the test does not depend on ~/.ssh/known_hosts existing (e.g. on CI runners)
+		File knownHosts = new File(tmp, "known_hosts");
+		Files.createFile(knownHosts.toPath());
+		ServerConfig invalidCfg = new ServerConfig("badserver", "this-host-does-not-exist-12345.invalid", 22, "user", null, knownHosts.getPath(),List.of(), List.of(), List.of(), List.of(), 5, 100_000, 100_000);
 		SshConnection conn = new SshConnection(invalidCfg);
 		IOException ex = assertThrows(IOException.class, () -> conn.exec("ls", 5));
 		assertTrue(ex.getMessage().contains("Cannot resolve host 'this-host-does-not-exist-12345.invalid' for server 'badserver'"));
