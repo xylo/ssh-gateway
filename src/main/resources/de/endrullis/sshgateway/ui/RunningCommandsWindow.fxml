@@ -5,6 +5,7 @@
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.control.ListView?>
 <?import javafx.scene.control.SplitPane?>
+<?import javafx.scene.control.Tooltip?>
 <?import javafx.scene.layout.BorderPane?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.VBox?>
@@ -47,6 +48,11 @@
 	<bottom>
 		<HBox spacing="8" alignment="CENTER_RIGHT">
 			<padding><Insets top="8"/></padding>
+			<Button fx:id="cancelCommandButton" text="Cancel command" onAction="#onCancelCommand" disable="true">
+				<tooltip>
+					<Tooltip text="Aborts the selected command on the server (after confirmation)"/>
+				</tooltip>
+			</Button>
 			<Button text="Close" onAction="#onClose" cancelButton="true"/>
 		</HBox>
 	</bottom>

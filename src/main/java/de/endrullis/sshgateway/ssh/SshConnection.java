@@ -4,6 +4,7 @@ import de.endrullis.sshgateway.config.ServerConfig;
 import net.schmizz.sshj.SSHClient;
 import net.schmizz.sshj.connection.ConnectionException;
 import net.schmizz.sshj.connection.channel.direct.Session;
+import net.schmizz.sshj.connection.channel.direct.Signal;
 import net.schmizz.sshj.sftp.FileAttributes;
 import net.schmizz.sshj.sftp.OpenMode;
 import net.schmizz.sshj.sftp.RemoteFile;
@@ -54,7 +55,7 @@ public class SshConnection implements AutoCloseable {
 		static final Captured EMPTY = new Captured(new byte[0], false);
 	}
 
-	private record RawExec(int exitCode, Captured stdout, Captured stderr, boolean timedOut) {
+	private record RawExec(int exitCode, Captured stdout, Captured stderr, boolean timedOut, boolean cancelled) {
 		String stderrText() {
 			return new String(stderr.bytes(), StandardCharsets.UTF_8).trim();
 		}
@@ -136,20 +137,45 @@ public class SshConnection implements AutoCloseable {
 	}
 
 	public ExecResult exec(String command, int timeoutSeconds, byte[] stdin) throws IOException {
-		RawExec r = execRaw(command, timeoutSeconds, stdin, cfg.maxOutputBytes());
-		return new ExecResult(r.exitCode(),
-				new String(r.stdout().bytes(), StandardCharsets.UTF_8), new String(r.stderr().bytes(), StandardCharsets.UTF_8),
-				r.stdout().truncated(), r.stderr().truncated(), r.timedOut());
+		return exec(command, timeoutSeconds, stdin, null);
 	}
 
 	/**
-	 * Like {@link #exec(String, int, byte[])}, but returns stdout as raw bytes (capped at {@code maxStdoutBytes}).
+	 * @param control allows cancelling the execution from another thread, or null
 	 */
+	public ExecResult exec(String command, int timeoutSeconds, byte[] stdin, ExecControl control) throws IOException {
+		RawExec r = execRaw(command, timeoutSeconds, stdin, cfg.maxOutputBytes(), control);
+		return new ExecResult(r.exitCode(),
+				new String(r.stdout().bytes(), StandardCharsets.UTF_8), new String(r.stderr().bytes(), StandardCharsets.UTF_8),
+				r.stdout().truncated(), r.stderr().truncated(), r.timedOut(), r.cancelled());
+	}
+
 	private RawExec execRaw(String command, int timeoutSeconds, byte[] stdin, long maxStdoutBytes) throws IOException {
+		return execRaw(command, timeoutSeconds, stdin, maxStdoutBytes, null);
+	}
+
+	/**
+	 * Like {@link #exec(String, int, byte[], ExecControl)}, but returns stdout as raw bytes (capped at {@code maxStdoutBytes}).
+	 */
+	private RawExec execRaw(String command, int timeoutSeconds, byte[] stdin, long maxStdoutBytes, ExecControl control) throws IOException {
 		SSHClient c = client();
 		try (Session session = c.startSession()) {
 			long start = System.nanoTime();
 			Session.Command cmd = session.exec(command);
+			if (control != null) {
+				// on cancellation: ask the remote process to terminate (if the server supports signals)
+				// and close the channel, which makes join() below return
+				control.setCanceller(() -> {
+					try {
+						cmd.signal(Signal.TERM);
+					} catch (Exception ignored) {
+					}
+					try {
+						session.close();
+					} catch (Exception ignored) {
+					}
+				});
+			}
 			Future<Captured> out = pool.submit(() -> readCapped(cmd.getInputStream(), maxStdoutBytes));
 			Future<Captured> err = pool.submit(() -> readCapped(cmd.getErrorStream(), cfg.maxOutputBytes()));
 			if (stdin != null) { // always close stdin, even if empty – otherwise e.g. `tee` would wait forever
@@ -164,17 +190,21 @@ public class SshConnection implements AutoCloseable {
 			try {
 				cmd.join(timeoutSeconds, TimeUnit.SECONDS);
 			} catch (ConnectionException ignored) {
-				// Timeout or connection closed – judged below based on exit/time
+				// Timeout, cancellation or connection closed – judged below based on exit/time
+			} finally {
+				if (control != null) control.setCanceller(null);
 			}
 			Integer exit = cmd.getExitStatus();
-			boolean timedOut = exit == null && (System.nanoTime() - start) >= timeoutSeconds * 1_000_000_000L - 500_000_000L;
+			boolean cancelled = exit == null && control != null && control.isCancelled();
+			boolean timedOut = exit == null && !cancelled
+					&& (System.nanoTime() - start) >= timeoutSeconds * 1_000_000_000L - 500_000_000L;
 			if (timedOut) {
 				try {
 					session.close();
 				} catch (IOException ignored) {
 				}
 			}
-			return new RawExec(exit == null ? -1 : exit, await(out), await(err), timedOut);
+			return new RawExec(exit == null ? -1 : exit, await(out), await(err), timedOut, cancelled);
 		}
 	}
 

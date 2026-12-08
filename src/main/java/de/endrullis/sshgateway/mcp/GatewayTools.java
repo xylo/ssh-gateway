@@ -13,6 +13,7 @@ import de.endrullis.sshgateway.review.ReviewService.ElevationRequest;
 import de.endrullis.sshgateway.review.ReviewService.OutputRequest;
 import de.endrullis.sshgateway.server.RunningCommands;
 import de.endrullis.sshgateway.server.ServerContext;
+import de.endrullis.sshgateway.ssh.ExecControl;
 import de.endrullis.sshgateway.ssh.ExecResult;
 import de.endrullis.sshgateway.ssh.SshConnection;
 import de.endrullis.sshgateway.ssh.SshConnection.Access;
@@ -239,10 +240,12 @@ public final class GatewayTools {
 
 		ctx.audit().log(d.action() == CommandDecision.Action.EXECUTE_HELD ? "COMMAND-EXECUTED-HELD" : "COMMAND-EXECUTED", command);
 		ExecResult r;
-		// tracked while running, so that the user can look the command up (tray icon) if it takes long
-		try (val ignored = runningCommands.start(ctx.name(), command, description, timeout)) {
-			r = ctx.ssh().exec(command, timeout);
+		// tracked while running, so that the user can look the command up (tray icon) and cancel it if it takes long
+		val control = new ExecControl();
+		try (val ignored = runningCommands.start(ctx.name(), command, description, timeout, control::cancel)) {
+			r = ctx.ssh().exec(command, timeout, null, control);
 		}
+		if (r.cancelled()) ctx.audit().log("COMMAND-CANCELLED", command);
 		return deliver(ctx, "Output from: " + shorten(command), formatExec(r, timeout),
 				d.action() == CommandDecision.Action.EXECUTE_HELD, command);
 	}
@@ -277,6 +280,8 @@ public final class GatewayTools {
 	private static String formatExec(ExecResult r, int timeout) {
 		StringBuilder sb = new StringBuilder();
 		if (r.timedOut()) sb.append("[TIMEOUT after ").append(timeout).append("s - command was aborted]\n");
+		if (r.cancelled()) sb.append("[CANCELLED by the user while running - command was aborted, output may be incomplete."
+				+ " Do not run it again unchanged without asking the user.]\n");
 		sb.append("exit code: ").append(r.exitCode()).append('\n');
 		sb.append("--- stdout ---\n").append(r.stdout());
 		if (!r.stdout().endsWith("\n")) sb.append('\n');

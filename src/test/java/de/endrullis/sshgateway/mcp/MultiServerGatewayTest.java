@@ -3,8 +3,6 @@ package de.endrullis.sshgateway.mcp;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import de.endrullis.sshgateway.config.ServerConfig;
-import de.endrullis.sshgateway.mcp.GatewayTools;
-import de.endrullis.sshgateway.mcp.ToolResult;
 import de.endrullis.sshgateway.redaction.RedactionStore;
 import de.endrullis.sshgateway.review.ReviewService;
 import de.endrullis.sshgateway.security.AuditLog;
@@ -12,6 +10,7 @@ import de.endrullis.sshgateway.security.Backups;
 import de.endrullis.sshgateway.security.PathPolicy;
 import de.endrullis.sshgateway.security.RiskAnalyzer;
 import de.endrullis.sshgateway.server.ServerContext;
+import de.endrullis.sshgateway.ssh.ExecControl;
 import de.endrullis.sshgateway.ssh.ExecResult;
 import de.endrullis.sshgateway.ssh.SshConnection;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,7 +39,7 @@ class MultiServerGatewayTest {
 		}
 
 		@Override
-		public ExecResult exec(String command, int timeoutSeconds, byte[] stdin) {
+		public ExecResult exec(String command, int timeoutSeconds, byte[] stdin, ExecControl control) {
 			commands.add(command);
 			return new ExecResult(0, "output from " + serverName + ": " + command, "", false, false, false);
 		}

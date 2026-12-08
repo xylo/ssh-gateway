@@ -148,8 +148,8 @@ public class DialogFxmlTest {
 	@Test
 	void runningCommandsWindow() throws Exception {
 		val running = new RunningCommands();
-		running.start("web", "sleep 100 # first", "Waits a while", 120);
-		running.start("db", "pg_dump big", null, 600);
+		running.start("web", "sleep 100 # first", "Waits a while", 120, () -> {});
+		running.start("db", "pg_dump big", null, 600, null);
 
 		val stage = build(() -> RunningCommandsWindow.create(running));
 		assertEquals(2, ((ListView<?>) lookup(stage, "list")).getItems().size());
@@ -157,6 +157,13 @@ public class DialogFxmlTest {
 		assertEquals("sleep 100 # first", text(stage, "commandArea"));
 		assertEquals("Waits a while", text(stage, "descriptionLabel"));
 		assertTrue(text(stage, "detailsLabel").startsWith("Server: web"), text(stage, "detailsLabel"));
+
+		// the cancel button is only enabled for cancellable commands
+		val cancelButton = (javafx.scene.control.Button) lookup(stage, "cancelCommandButton");
+		assertFalse(cancelButton.isDisabled());
+		onFx(() -> ((ListView<?>) lookup(stage, "list")).getSelectionModel().select(1));
+		assertEquals("pg_dump big", text(stage, "commandArea"));
+		assertTrue(cancelButton.isDisabled());
 	}
 
 	@Test

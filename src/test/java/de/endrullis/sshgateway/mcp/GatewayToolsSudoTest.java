@@ -14,6 +14,7 @@ import de.endrullis.sshgateway.security.PathPolicy;
 import de.endrullis.sshgateway.security.RiskAnalyzer;
 import de.endrullis.sshgateway.server.RunningCommands;
 import de.endrullis.sshgateway.server.ServerContext;
+import de.endrullis.sshgateway.ssh.ExecControl;
 import de.endrullis.sshgateway.ssh.ExecResult;
 import de.endrullis.sshgateway.ssh.SshConnection;
 import de.endrullis.sshgateway.ssh.SshConnection.Access;
@@ -102,9 +103,12 @@ class GatewayToolsSudoTest {
 		}
 
 		@Override
-		public ExecResult exec(String command, int timeoutSeconds, byte[] stdin) {
+		public ExecResult exec(String command, int timeoutSeconds, byte[] stdin, ExecControl control) {
 			calls.add(new ExecCall(command, timeoutSeconds, stdin));
 			if (onExec != null) onExec.run();
+			if (control != null && control.isCancelled()) {
+				return new ExecResult(-1, "partial output", "", false, false, false, true);
+			}
 			if ("sudo -n -v".equals(command)) {
 				return new ExecResult(sudoValidateExitCode, "", sudoValidateExitCode == 0 ? "" : "sudo: a password is required", false, false, false);
 			}
@@ -223,6 +227,17 @@ class GatewayToolsSudoTest {
 	}
 
 	@Test
+	void testCommandCanBeCancelledWhileRunning() throws Exception {
+		ssh.onExec = () -> assertTrue(runningCommands.cancel(runningCommands.list().getFirst().id()));
+
+		ToolResult res = callRunCommand(tools, "sleep 100");
+		assertFalse(res.isError());
+		assertTrue(res.text().contains("[CANCELLED by the user"), res.text());
+		assertTrue(res.text().contains("partial output"), res.text());
+		assertTrue(runningCommands.list().isEmpty());
+	}
+
+	@Test
 	void testNonSudoCommandDoesNotCheckSudo() throws Exception {
 		ToolResult res = callRunCommand(tools, "ls -la /var/log");
 		assertFalse(res.isError());
@@ -269,7 +284,7 @@ class GatewayToolsSudoTest {
 		TestSshConnection retrySsh = new TestSshConnection(serverCfg) {
 			int authCount = 0;
 			@Override
-			public ExecResult exec(String command, int timeoutSeconds, byte[] stdin) {
+			public ExecResult exec(String command, int timeoutSeconds, byte[] stdin, ExecControl control) {
 				calls.add(new ExecCall(command, timeoutSeconds, stdin));
 				if ("sudo -n -v".equals(command)) {
 					return new ExecResult(1, "", "password required", false, false, false);

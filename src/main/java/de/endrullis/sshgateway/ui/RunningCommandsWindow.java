@@ -7,6 +7,10 @@ import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
 import javafx.application.Platform;
 import javafx.fxml.FXML;
+import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBar;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
@@ -43,6 +47,8 @@ public final class RunningCommandsWindow {
 	private Label descriptionLabel;
 	@FXML
 	private CodeArea commandArea;
+	@FXML
+	private Button cancelCommandButton;
 
 	private RunningCommandsWindow(RunningCommands running) {
 		this.running = running;
@@ -78,7 +84,8 @@ public final class RunningCommandsWindow {
 			protected void updateItem(Running r, boolean empty) {
 				super.updateItem(r, empty);
 				setText(empty || r == null ? null
-						: "[" + r.server() + "]  " + formatElapsed(r.elapsed()) + "  " + firstLine(r.command()));
+						: "[" + r.server() + "]  " + formatElapsed(r.elapsed()) + (r.cancelRequested() ? "  (cancelling …)" : "")
+							+ "  " + firstLine(r.command()));
 			}
 		});
 		list.getSelectionModel().selectedItemProperty().addListener((obs, old, sel) -> showDetails(sel));
@@ -125,6 +132,7 @@ public final class RunningCommandsWindow {
 
 	private void showDetails(Running r) {
 		updateDetailsLabel(r);
+		cancelCommandButton.setDisable(r == null || !r.cancellable() || r.cancelRequested());
 		val description = r == null ? null : r.description();
 		descriptionLabel.setText(description);
 		FxUtil.show(descriptionLabel, description != null && !description.isBlank());
@@ -141,12 +149,36 @@ public final class RunningCommandsWindow {
 
 	private void updateDetailsLabel(Running r) {
 		detailsLabel.setText(r == null ? "" : "Server: " + r.server() + "   ·   running for " + formatElapsed(r.elapsed())
-				+ "   ·   timeout after " + formatElapsed(java.time.Duration.ofSeconds(r.timeoutSeconds())));
+				+ "   ·   timeout after " + formatElapsed(java.time.Duration.ofSeconds(r.timeoutSeconds()))
+				+ (r.cancelRequested() ? "   ·   cancellation requested" : ""));
 	}
 
 	@FXML
 	private void onClose() {
 		list.getScene().getWindow().hide();
+	}
+
+	@FXML
+	private void onCancelCommand() {
+		val r = list.getSelectionModel().getSelectedItem();
+		if (r == null || !r.cancellable() || r.cancelRequested()) return;
+		val abort = new ButtonType("Cancel command", ButtonBar.ButtonData.OK_DONE);
+		val keep = new ButtonType("Keep running", ButtonBar.ButtonData.CANCEL_CLOSE);
+		val alert = new Alert(Alert.AlertType.CONFIRMATION, null, abort, keep);
+		alert.initOwner(list.getScene().getWindow());
+		alert.setTitle("SSH-Gateway – Cancel Command");
+		alert.setHeaderText("Cancel the command on [" + r.server() + "]?");
+		alert.setContentText(firstLine(r.command()) + "\n\nThe command is sent SIGTERM and its SSH channel is closed."
+				+ " Aborting a command in the middle (e.g. an upgrade or a backup) may leave things half done."
+				+ " Claude receives the output produced so far.");
+		Theme.apply(alert.getDialogPane().getScene());
+		// keep the default focus on "Keep running", so that Enter does not cancel by accident
+		((Button) alert.getDialogPane().lookupButton(abort)).setDefaultButton(false);
+		((Button) alert.getDialogPane().lookupButton(keep)).setDefaultButton(true);
+		if (alert.showAndWait().orElse(keep) == abort) {
+			// sending the signal and closing the channel are network operations: not on the FX thread
+			Thread.ofVirtual().name("cancel-command").start(() -> running.cancel(r.id()));
+		}
 	}
 
 	/** Formats a duration as m:ss or h:mm:ss. */
