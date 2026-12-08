@@ -1,5 +1,9 @@
 # SSH Gateway (MCP) for Claude Code / Claude Desktop
 
+[![Build](https://github.com/xylo/ssh-gateway/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/xylo/ssh-gateway/actions/workflows/build.yml)
+[![Java 25](https://img.shields.io/badge/Java-25-orange?logo=openjdk)](https://openjdk.org/projects/jdk/25/)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+
 A local gateway that lets Claude manage one or multiple remote servers – **you sit in the middle**:
 
 - **multi-server support**: connect multiple remote servers through a single gateway instance; tools accept an optional/required `server` parameter, and `list_servers` lists all available servers
