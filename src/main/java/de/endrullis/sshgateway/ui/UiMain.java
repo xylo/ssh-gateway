@@ -17,6 +17,7 @@ import java.awt.MenuItem;
 import java.awt.PopupMenu;
 import java.awt.SystemTray;
 import java.awt.TrayIcon;
+import java.awt.event.ActionListener;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.net.InetAddress;
@@ -107,8 +108,8 @@ public final class UiMain {
 	}
 
 	/**
-	 * Sets up the system tray icon with a tray menu to show the running commands, to open the configuration directory
-	 * and to close the app.
+	 * Sets up the system tray icon (double-click shows the running commands) with a tray menu to show the running
+	 * commands, to open the configuration directory and to close the app.
 	 */
 	private static void setupTrayIcon(GatewayConfig cfg, Path home, RunningCommands runningCommands) {
 		if (!SystemTray.isSupported()) {
@@ -121,16 +122,20 @@ public final class UiMain {
 				: "SSH Gateway (" + cfg.servers().size() + " servers)";
 		trayIcon.setToolTip(tooltip);
 
-		val popup = new PopupMenu();
-		val runningItem = new MenuItem(runningItemLabel(0));
-		runningItem.addActionListener(e -> {
+		ActionListener showRunning = e -> {
 			try {
 				RunningCommandsWindow.show(runningCommands);
 			} catch (IllegalStateException ex) {
 				// JavaFX is not started yet (only possible right after the start of the app)
 				System.err.println("Could not show running commands: " + ex.getMessage());
 			}
-		});
+		};
+		// the tray icon's action event is triggered by a double-click (on Windows; platform dependent)
+		trayIcon.addActionListener(showRunning);
+
+		val popup = new PopupMenu();
+		val runningItem = new MenuItem(runningItemLabel(0));
+		runningItem.addActionListener(showRunning);
 		// show the number of running commands directly in the menu
 		// (counted in the event thread, so that concurrent changes cannot leave a stale number)
 		runningCommands.addListener(() -> EventQueue.invokeLater(
