@@ -238,6 +238,24 @@ class GatewayToolsSudoTest {
 	}
 
 	@Test
+	void testOutputWithoutSensitiveWordsIsSentWithoutReview() throws Exception {
+		ToolResult res = callRunCommand(tools, "echo hello");
+		assertFalse(res.isError());
+		assertTrue(review.outputRequests.isEmpty());
+	}
+
+	@Test
+	void testOutputWithSensitiveWordsOpensReview() throws Exception {
+		// the mock output repeats the command, so it contains "Password" and "token"
+		ToolResult res = callRunCommand(tools, "echo Password token password");
+		assertFalse(res.isError());
+		assertEquals(1, review.outputRequests.size());
+		String warning = review.outputRequests.getFirst().warning();
+		assertNotNull(warning);
+		assertTrue(warning.contains("possibly sensitive words: password, token"), warning);
+	}
+
+	@Test
 	void testNonSudoCommandDoesNotCheckSudo() throws Exception {
 		ToolResult res = callRunCommand(tools, "ls -la /var/log");
 		assertFalse(res.isError());

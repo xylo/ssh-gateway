@@ -28,7 +28,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -520,9 +522,15 @@ public final class GatewayTools {
 	 */
 	private ToolResult deliver(ServerContext ctx, String title, String text, boolean forceReview, String command) throws InterruptedException {
 		val red = ctx.redactions().apply(text);
-		boolean mustReview = forceReview || !red.warnings().isEmpty();
+		val warnings = new ArrayList<>(red.warnings());
+		// sensitive words remaining after the saved rules were applied: let the user check the output first
+		val sensitive = sensitiveWordsIn(ctx, red.text());
+		if (!sensitive.isEmpty()) {
+			warnings.add("The output contains possibly sensitive words: " + String.join(", ", sensitive));
+		}
+		boolean mustReview = forceReview || !warnings.isEmpty();
 		if (!mustReview) return ToolResult.ok(red.text());
-		val warning = red.warnings().isEmpty() ? null : String.join("\n", red.warnings());
+		val warning = warnings.isEmpty() ? null : String.join("\n", warnings);
 		val d = review.reviewOutput(new OutputRequest(ctx.name(), title, text, red.text(), red.count(), warning, ctx.redactions(), command, ctx.sensitiveWords()));
 		if (!d.send()) {
 			ctx.audit().log("OUTPUT-WITHHELD", title);
@@ -530,6 +538,18 @@ public final class GatewayTools {
 		}
 		ctx.audit().log("OUTPUT-SENT", title);
 		return ToolResult.ok(d.text());
+	}
+
+	/**
+	 * @return the distinct sensitive words (lower case, in order of occurrence) found in the text, at most 5
+	 */
+	private static List<String> sensitiveWordsIn(ServerContext ctx, String text) {
+		val words = new LinkedHashSet<String>();
+		for (int[] m : ctx.sensitiveWords().find(text, 100)) {
+			words.add(text.substring(m[0], m[1]).toLowerCase(Locale.ROOT));
+			if (words.size() >= 5) break;
+		}
+		return List.copyOf(words);
 	}
 
 	// ---------- Helper functions ----------

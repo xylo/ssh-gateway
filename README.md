@@ -89,7 +89,7 @@ Expected output: `ssh-gateway UI ready for ... / Waiting for bridge connections 
 | `denyPaths` | Per Server / Global | Replaces default deny list (`.env`, `*.pem`, `.ssh/**`, `/etc/shadow` …); a server's list replaces the global one |
 | `extraRiskPatterns` | Per Server / Global | Additional regexes that flag commands as suspicious in the dialog; global and server entries are combined |
 | `blockedCommandPatterns` | Per Server / Global | Regexes; matching commands are rejected without a dialog; global and server entries are combined |
-| `extraSensitiveWords` | Per Server / Global | Additional words (literal, case-insensitive, also inside identifiers) highlighted in the output review dialog besides the built-in ones (`password`, `secret`, `token`, `geheim` …); global and server entries are combined |
+| `extraSensitiveWords` | Per Server / Global | Additional words (literal, case-insensitive, also inside identifiers) highlighted in the output review dialog (output containing them is always reviewed) besides the built-in ones (`password`, `secret`, `token`, `geheim` …); global and server entries are combined |
 | `defaultTimeoutSeconds`, `maxOutputBytes`, `maxFileBytes` | Per Server / Global | Limits (default: 120 s / 1 MB / 512 KB); server values override global ones |
 | `bridgePort` | Global | Local port between UI and bridge (default `51823`, `127.0.0.1` only) |
 
@@ -163,7 +163,8 @@ value against the current Claude Code docs.
   *Tip:* To avoid entering the password for every command, configure a cache timeout in `/etc/sudoers`
   (e.g. `Defaults:youruser timestamp_timeout=120, timestamp_type=global`). `timestamp_type=global` (or `kernel`)
   is recommended because non-interactive SSH exec sessions do not share a TTY.
-- **Run** still applies the saved rules to the output. If a rule can't be evaluated (invalid regex/timeout), the
+- **Run** still applies the saved rules to the output. If a rule can't be evaluated (invalid regex/timeout), or if the
+  output still contains sensitive words (see `extraSensitiveWords`) afterwards, the
   review dialog opens automatically.
 - `read_file` and `list_dir` always go through the review dialog.
 - The placeholder `*** SENSIBLE INFORMATION ***` is rejected in `edit_file`/`write_file`, so Claude can't write it
