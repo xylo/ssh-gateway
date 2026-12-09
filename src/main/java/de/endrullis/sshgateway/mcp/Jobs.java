@@ -199,7 +199,9 @@ public final class Jobs {
 			jobs.remove(job.id);
 			val cause = e.getCause();
 			if (cause instanceof InterruptedException) {
-				return ToolResult.error("Job " + job.id + " (" + job.summary + ") was cancelled.");
+				// only cancel_job interrupts a job, so this is the intended outcome and not an error
+				return ToolResult.ok("Job " + job.id + " (" + job.summary + ") was cancelled as requested while it was "
+						+ "waiting for the user; the open dialog was closed and the operation was not completed.");
 			}
 			String msg = cause.getMessage();
 			if (msg == null || msg.isBlank()) msg = cause.getClass().getSimpleName();

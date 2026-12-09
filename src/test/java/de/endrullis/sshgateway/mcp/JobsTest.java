@@ -106,9 +106,9 @@ class JobsTest {
 			return ToolResult.ok("approved");
 		}, null));
 		ToolResult r = jobs.cancel(id, Duration.ofSeconds(10));
-		assertTrue(r.isError());
+		assertFalse(r.isError(), "a requested cancellation is not an error");
 		assertTrue(r.text().startsWith("Cancellation requested."), r.text());
-		assertTrue(r.text().contains("was cancelled"), r.text());
+		assertTrue(r.text().contains("was cancelled as requested"), r.text());
 		assertEquals(0, jobs.size());
 		assertTrue(jobs.cancel(id, Duration.ZERO).text().contains("Unknown job id"));
 	}
