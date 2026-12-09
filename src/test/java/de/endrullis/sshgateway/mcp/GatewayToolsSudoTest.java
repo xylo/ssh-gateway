@@ -266,6 +266,32 @@ class GatewayToolsSudoTest {
 	}
 
 	@Test
+	void testRunningCommandCanBeCancelledViaCancelJob() throws Exception {
+		// the command "runs" until it is cancelled
+		ssh.onExec = () -> {
+			for (int i = 0; i < 1000 && !runningCommands.list().getFirst().cancelRequested(); i++) {
+				try {
+					Thread.sleep(10);
+				} catch (InterruptedException e) {
+					throw new IllegalStateException(e);
+				}
+			}
+		};
+		var jobTools = new GatewayTools(Map.of("testserver", ctx), "testserver", review, runningCommands, Duration.ofMillis(200));
+
+		ToolResult early = callRunCommand(jobTools, "sleep 100");
+		assertTrue(early.text().contains("running"), early.text());
+		ObjectNode args = MAPPER.createObjectNode();
+		args.put("job_id", JobsTest.jobId(early));
+		ToolResult res = callTool(jobTools, "cancel_job", args);
+		assertFalse(res.isError(), res.text());
+		assertTrue(res.text().startsWith("Cancellation requested."), res.text());
+		assertTrue(res.text().contains("[CANCELLED while running"), res.text());
+		assertTrue(res.text().contains("partial output"), res.text());
+		assertTrue(runningCommands.list().isEmpty());
+	}
+
+	@Test
 	void testCommandIsTrackedWhileRunning() throws Exception {
 		List<List<RunningCommands.Running>> seen = new ArrayList<>();
 		ssh.onExec = () -> seen.add(runningCommands.list());
@@ -286,7 +312,7 @@ class GatewayToolsSudoTest {
 
 		ToolResult res = callRunCommand(tools, "sleep 100");
 		assertFalse(res.isError());
-		assertTrue(res.text().contains("[CANCELLED by the user"), res.text());
+		assertTrue(res.text().contains("[CANCELLED while running"), res.text());
 		assertTrue(res.text().contains("partial output"), res.text());
 		assertTrue(runningCommands.list().isEmpty());
 	}

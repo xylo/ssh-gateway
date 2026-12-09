@@ -157,7 +157,8 @@ value against the current Claude Code docs.
 
 Where the tool timeout cannot be raised (e.g. Claude Desktop), the gateway answers calls that take longer than
 `asyncResponseSeconds` (default 90 s) with a job id: the call keeps running (dialogs stay open), and Claude fetches the
-state (`awaiting_user`, `running`, `awaiting_output_review`) or the result with the `check_job` tool. Job ids are random
+state (`awaiting_user`, `running`, `awaiting_output_review`) or the result with the `check_job` tool. With `cancel_job`
+Claude can cancel a job it no longer needs (a running command is aborted, an open dialog is closed). Job ids are random
 tokens; results are returned only once and are discarded if not fetched within an hour.
 
 ## Behavior in detail

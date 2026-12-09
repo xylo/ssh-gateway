@@ -52,7 +52,7 @@ public final class GatewayTools {
 			- File changes are shown to the user as a diff and may be rejected.
 			- Some paths (secrets, keys, .env files) are blocked entirely.
 			- Prefer read-only commands to investigate before changing anything. Use the ask_user tool if requirements are unclear.
-			- If a call takes long (e.g. the user is still reviewing it), you get a job id instead of the result. Then call check_job with it (repeatedly) until you get the result; never repeat the original call.
+			- If a call takes long (e.g. the user is still reviewing it), you get a job id instead of the result. Then call check_job with it (repeatedly) until you get the result, or cancel_job if it is no longer needed; never repeat the original call.
 			- Relative paths are relative to the SSH user's home directory on the target server.
 			""";
 
@@ -60,6 +60,8 @@ public final class GatewayTools {
 	private static final String PLACEHOLDER_MSG = "The text contains the redaction placeholder '" + Redactor.REPLACEMENT
 			+ "'. Redacted values cannot be written back. Choose old_string/new_string/content without redacted parts.";
 	private static final Pattern SUDO_PATTERN = Pattern.compile("\\bsudo\\b");
+	/** How long cancel_job waits for the cancelled job to end. */
+	private static final Duration CANCEL_WAIT = Duration.ofSeconds(10);
 
 	private final Map<String, ServerContext> serverContexts;
 	private final String defaultServer;
@@ -120,7 +122,7 @@ public final class GatewayTools {
 				- File changes are shown to the user as a diff and may be rejected.
 				- Some paths (secrets, keys, .env files) are blocked entirely.
 				- Prefer read-only commands to investigate before changing anything. Use the ask_user tool if requirements are unclear.
-				- If a call takes long (e.g. the user is still reviewing it), you get a job id instead of the result. Then call check_job with it (repeatedly) until you get the result; never repeat the original call.
+				- If a call takes long (e.g. the user is still reviewing it), you get a job id instead of the result. Then call check_job with it (repeatedly) until you get the result, or cancel_job if it is no longer needed; never repeat the original call.
 				- Relative paths are relative to the SSH user's home directory on the target server.
 				""");
 		return sb.toString();
@@ -190,6 +192,12 @@ public final class GatewayTools {
 							+ "e.g. while the user was reviewing it). Waits a while for the job to finish. Each result is returned only once.",
 					schema(prop("job_id", "string", "The job id from the gateway's early answer", true)),
 					this::checkJob));
+			defs.add(new ToolDef("cancel_job",
+					"Cancel a job (by the job id from the gateway's early answer) that is no longer needed or takes too long: "
+							+ "a running command is aborted, an open approval or review dialog is closed. "
+							+ "Returns the job's result if it ends within a few seconds, otherwise use check_job.",
+					schema(prop("job_id", "string", "The job id from the gateway's early answer", true)),
+					this::cancelJob));
 		}
 
 		return List.copyOf(defs);
@@ -214,6 +222,12 @@ public final class GatewayTools {
 
 	private ToolResult checkJob(JsonNode a) throws Exception {
 		return jobs.check(requireString(a, "job_id"), jobs.respondAfter());
+	}
+
+	// ---------- cancel_job ----------
+
+	private ToolResult cancelJob(JsonNode a) throws Exception {
+		return jobs.cancel(requireString(a, "job_id"), CANCEL_WAIT);
 	}
 
 	private ServerContext resolveServer(JsonNode a) {
@@ -291,8 +305,14 @@ public final class GatewayTools {
 		ExecResult r;
 		// tracked while running, so that the user can look the command up (tray icon) and cancel it if it takes long
 		val control = new ExecControl();
-		try (val ignored = runningCommands.start(ctx.name(), command, description, timeout, control::cancel)) {
-			r = ctx.ssh().exec(command, timeout, null, control);
+		try (val running = runningCommands.start(ctx.name(), command, description, timeout, control::cancel)) {
+			// cancel_job aborts the command the same way as the user does in the running-commands window
+			Jobs.setCanceller(() -> runningCommands.cancel(running.id()));
+			try {
+				r = ctx.ssh().exec(command, timeout, null, control);
+			} finally {
+				Jobs.setCanceller(null);
+			}
 		}
 		if (r.cancelled()) ctx.audit().log("COMMAND-CANCELLED", command);
 		return deliver(ctx, "Output from: " + shorten(command), formatExec(r, timeout),
@@ -329,8 +349,8 @@ public final class GatewayTools {
 	private static String formatExec(ExecResult r, int timeout) {
 		StringBuilder sb = new StringBuilder();
 		if (r.timedOut()) sb.append("[TIMEOUT after ").append(timeout).append("s - command was aborted]\n");
-		if (r.cancelled()) sb.append("[CANCELLED by the user while running - command was aborted, output may be incomplete."
-				+ " Do not run it again unchanged without asking the user.]\n");
+		if (r.cancelled()) sb.append("[CANCELLED while running (by the user or via cancel_job) - command was aborted, output may be incomplete."
+				+ " Do not run it again unchanged without asking the user (unless you cancelled it yourself).]\n");
 		sb.append("exit code: ").append(r.exitCode()).append('\n');
 		sb.append("--- stdout ---\n").append(r.stdout());
 		if (!r.stdout().endsWith("\n")) sb.append('\n');

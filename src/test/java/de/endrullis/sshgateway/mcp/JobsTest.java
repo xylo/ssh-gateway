@@ -98,6 +98,63 @@ class JobsTest {
 	}
 
 	@Test
+	void cancelClosesAWaitingDialogByInterruptingTheJob() throws Exception {
+		var jobs = new Jobs(Duration.ofMillis(50));
+		String id = jobId(jobs.run("run_command", "run_command: ls", a -> {
+			Jobs.setState(Jobs.State.AWAITING_USER);
+			Thread.sleep(60_000); // stands for an open approval dialog
+			return ToolResult.ok("approved");
+		}, null));
+		ToolResult r = jobs.cancel(id, Duration.ofSeconds(10));
+		assertTrue(r.isError());
+		assertTrue(r.text().startsWith("Cancellation requested."), r.text());
+		assertTrue(r.text().contains("was cancelled"), r.text());
+		assertEquals(0, jobs.size());
+		assertTrue(jobs.cancel(id, Duration.ZERO).text().contains("Unknown job id"));
+	}
+
+	@Test
+	void cancelUsesTheCancellerOfTheCurrentPhase() throws Exception {
+		var jobs = new Jobs(Duration.ofMillis(50));
+		var aborted = new CountDownLatch(1);
+		var cancellerCalls = new java.util.concurrent.atomic.AtomicInteger();
+		String id = jobId(jobs.run("run_command", "run_command: sleep 100", a -> {
+			Jobs.setCanceller(() -> {
+				cancellerCalls.incrementAndGet();
+				aborted.countDown();
+			});
+			try {
+				aborted.await(); // stands for the running SSH command
+			} finally {
+				Jobs.setCanceller(null);
+			}
+			return ToolResult.ok("[CANCELLED] partial output");
+		}, null));
+		ToolResult r = jobs.cancel(id, Duration.ofSeconds(10));
+		assertFalse(r.isError(), r.text());
+		assertTrue(r.text().contains("partial output"), r.text());
+		assertEquals(1, cancellerCalls.get());
+	}
+
+	@Test
+	void cancelOfAFinishedJobKeepsTheResult() throws Exception {
+		var jobs = new Jobs(Duration.ofMillis(50));
+		var release = new CountDownLatch(1);
+		String id = jobId(jobs.run("run_command", "run_command: ls", a -> {
+			release.await();
+			return ToolResult.ok("file list");
+		}, null));
+		release.countDown();
+		// wait until the job has finished
+		for (int i = 0; i < 1000 && !jobs.isDone(id); i++) {
+			Thread.sleep(10);
+		}
+		assertTrue(jobs.isDone(id));
+		assertTrue(jobs.cancel(id, Duration.ZERO).text().contains("already finished"));
+		assertTrue(jobs.check(id, Duration.ZERO).text().contains("file list"));
+	}
+
+	@Test
 	void interruptingTheCallerCancelsTheJob() throws Exception {
 		var jobs = new Jobs(Duration.ofSeconds(10));
 		var started = new CountDownLatch(1);

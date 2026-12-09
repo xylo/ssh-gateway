@@ -33,6 +33,9 @@ public final class RunningCommands {
 
 	/** Handle returned by {@link #start}; closing it removes the command from the list. */
 	public interface Handle extends AutoCloseable {
+		/** Id of the command (see {@link #cancel(long)}). */
+		long id();
+
 		@Override
 		void close();
 	}
@@ -59,8 +62,16 @@ public final class RunningCommands {
 				canceller, new AtomicBoolean());
 		running.add(entry);
 		fireChanged();
-		return () -> {
-			if (running.remove(entry)) fireChanged();
+		return new Handle() {
+			@Override
+			public long id() {
+				return entry.id();
+			}
+
+			@Override
+			public void close() {
+				if (running.remove(entry)) fireChanged();
+			}
 		};
 	}
 

@@ -59,11 +59,45 @@ public final class Jobs {
 		volatile State state = State.RUNNING;
 		volatile Instant finishedAt;
 		volatile Thread thread;
+		private Runnable canceller;
+		private boolean cancelRequested;
 
 		Job(String id, String tool, String summary) {
 			this.id = id;
 			this.tool = tool;
 			this.summary = summary;
+		}
+
+		/**
+		 * Sets how the job is cancelled in its current phase (null: by interrupting its thread, which closes an
+		 * open dialog). If a cancellation was already requested, the canceller runs immediately.
+		 */
+		void setCanceller(Runnable c) {
+			boolean runNow;
+			synchronized (this) {
+				canceller = c;
+				runNow = c != null && cancelRequested;
+			}
+			if (runNow) c.run();
+		}
+
+		/**
+		 * @return false if the cancellation was already requested before
+		 */
+		boolean cancel() {
+			Runnable c;
+			synchronized (this) {
+				if (cancelRequested) return false;
+				cancelRequested = true;
+				c = canceller;
+			}
+			if (c != null) c.run();
+			else thread.interrupt();
+			return true;
+		}
+
+		synchronized boolean cancelRequested() {
+			return cancelRequested;
 		}
 
 		void finish(ToolResult r, Throwable error) {
@@ -98,6 +132,14 @@ public final class Jobs {
 	 */
 	public static void setState(State state) {
 		if (CURRENT.isBound()) CURRENT.get().state = state;
+	}
+
+	/**
+	 * Sets how the job executed by the current thread is cancelled in its current phase, e.g. by aborting the running
+	 * SSH command (no-op outside of jobs). Reset it to null afterwards; then the job thread is interrupted instead.
+	 */
+	public static void setCanceller(Runnable canceller) {
+		if (CURRENT.isBound()) CURRENT.get().setCanceller(canceller);
 	}
 
 	/**
@@ -167,6 +209,28 @@ public final class Jobs {
 		}
 	}
 
+	/**
+	 * Cancels a job: a running SSH command is aborted, an open dialog is closed (counts as rejected). Then waits up to
+	 * {@code maxWait} for the job to end and returns its result like {@link #check}.
+	 */
+	public ToolResult cancel(String id, Duration maxWait) throws Exception {
+		val job = id == null ? null : jobs.get(id.trim());
+		if (job == null) return check(id, Duration.ZERO);
+		if (job.result.isDone()) {
+			return ToolResult.ok("The job has already finished, nothing was cancelled. Get its result with check_job (job_id \""
+					+ job.id + "\").");
+		}
+		val first = job.cancel();
+		val r = check(job.id, maxWait);
+		return new ToolResult((first ? "Cancellation requested. " : "Cancellation was already requested. ") + r.text(), r.isError());
+	}
+
+	/** Whether the job has finished (for tests). */
+	boolean isDone(String id) {
+		val job = jobs.get(id);
+		return job != null && job.result.isDone();
+	}
+
 	/** Number of jobs whose result has not been fetched yet (for tests). */
 	int size() {
 		return jobs.size();
@@ -174,7 +238,8 @@ public final class Jobs {
 
 	private static String status(Job job) {
 		val elapsed = Duration.between(job.start, Instant.now()).toSeconds();
-		return "Job: " + job.summary + "\nState: " + job.state + "\nElapsed: " + elapsed + " s";
+		return "Job: " + job.summary + "\nState: " + job.state + (job.cancelRequested() ? ", cancellation requested" : "")
+				+ "\nElapsed: " + elapsed + " s";
 	}
 
 	private void removeExpired() {
