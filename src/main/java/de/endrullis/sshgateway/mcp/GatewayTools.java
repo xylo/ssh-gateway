@@ -23,6 +23,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -51,6 +52,7 @@ public final class GatewayTools {
 			- File changes are shown to the user as a diff and may be rejected.
 			- Some paths (secrets, keys, .env files) are blocked entirely.
 			- Prefer read-only commands to investigate before changing anything. Use the ask_user tool if requirements are unclear.
+			- If a call takes long (e.g. the user is still reviewing it), you get a job id instead of the result. Then call check_job with it (repeatedly) until you get the result; never repeat the original call.
 			- Relative paths are relative to the SSH user's home directory on the target server.
 			""";
 
@@ -63,16 +65,29 @@ public final class GatewayTools {
 	private final String defaultServer;
 	private final ReviewService review;
 	private final RunningCommands runningCommands;
+	private final Jobs jobs;
 
 	public GatewayTools(Map<String, ServerContext> serverContexts, String defaultServer, ReviewService review) {
 		this(serverContexts, defaultServer, review, new RunningCommands());
 	}
 
 	/**
+	 * Creates the tools without jobs (every call is answered synchronously).
+	 *
 	 * @param runningCommands registry in which executed commands are tracked while they are running
 	 */
 	public GatewayTools(Map<String, ServerContext> serverContexts, String defaultServer, ReviewService review,
 						RunningCommands runningCommands) {
+		this(serverContexts, defaultServer, review, runningCommands, Duration.ZERO);
+	}
+
+	/**
+	 * @param runningCommands registry in which executed commands are tracked while they are running
+	 * @param respondAfter    time after which a tool call that has not finished yet is answered with a job id
+	 *                        (see {@link Jobs}); zero disables this
+	 */
+	public GatewayTools(Map<String, ServerContext> serverContexts, String defaultServer, ReviewService review,
+						RunningCommands runningCommands, Duration respondAfter) {
 		if (serverContexts == null || serverContexts.isEmpty()) {
 			throw new IllegalArgumentException("GatewayTools requires at least one server context.");
 		}
@@ -80,7 +95,9 @@ public final class GatewayTools {
 		this.defaultServer = defaultServer != null && this.serverContexts.containsKey(defaultServer)
 				? defaultServer
 				: (this.serverContexts.size() == 1 ? this.serverContexts.keySet().iterator().next() : null);
-		this.review = review;
+		this.jobs = new Jobs(respondAfter);
+		// reports to the jobs whether they are waiting for the user
+		this.review = jobs.enabled() ? new JobStateReviewService(review) : review;
 		this.runningCommands = runningCommands;
 	}
 
@@ -103,6 +120,7 @@ public final class GatewayTools {
 				- File changes are shown to the user as a diff and may be rejected.
 				- Some paths (secrets, keys, .env files) are blocked entirely.
 				- Prefer read-only commands to investigate before changing anything. Use the ask_user tool if requirements are unclear.
+				- If a call takes long (e.g. the user is still reviewing it), you get a job id instead of the result. Then call check_job with it (repeatedly) until you get the result; never repeat the original call.
 				- Relative paths are relative to the SSH user's home directory on the target server.
 				""");
 		return sb.toString();
@@ -122,14 +140,14 @@ public final class GatewayTools {
 						prop("command", "string", "The shell command to run", true),
 						prop("description", "string", "One sentence explaining to the user why this command is needed", false),
 						prop("timeout_seconds", "integer", "Timeout in seconds (max 3600)", false)),
-				this::runCommand));
+				asJob("run_command", "command", this::runCommand)));
 
 		defs.add(new ToolDef("read_file",
 				"Read a text file from the remote server. The user reviews (and may redact) the content before you receive it.",
 				schema(
 						prop("server", "string", serverPropDesc, serverParamRequired),
 						prop("path", "string", "Absolute path or path relative to the home directory", true)),
-				this::readFile));
+				asJob("read_file", "path", this::readFile)));
 
 		defs.add(new ToolDef("edit_file",
 				"Replace exact text in a remote file. The user sees a diff and must approve. old_string must match exactly once unless replace_all is true.",
@@ -139,7 +157,7 @@ public final class GatewayTools {
 						prop("old_string", "string", "Exact text to replace (must not contain redacted placeholders)", true),
 						prop("new_string", "string", "Replacement text", true),
 						prop("replace_all", "boolean", "Replace all occurrences (default false)", false)),
-				this::editFile));
+				asJob("edit_file", "path", this::editFile)));
 
 		defs.add(new ToolDef("write_file",
 				"Create or completely overwrite a remote text file. The user sees a diff and must approve. Prefer edit_file for small changes.",
@@ -147,14 +165,14 @@ public final class GatewayTools {
 						prop("server", "string", serverPropDesc, serverParamRequired),
 						prop("path", "string", "File path", true),
 						prop("content", "string", "Complete new file content", true)),
-				this::writeFile));
+				asJob("write_file", "path", this::writeFile)));
 
 		defs.add(new ToolDef("list_dir",
 				"List a remote directory. The user reviews the listing before you receive it.",
 				schema(
 						prop("server", "string", serverPropDesc, serverParamRequired),
 						prop("path", "string", "Directory path (default: home directory)", false)),
-				this::listDir));
+				asJob("list_dir", "path", this::listDir)));
 
 		defs.add(new ToolDef("list_servers",
 				"List all configured remote servers available through this gateway.",
@@ -164,9 +182,38 @@ public final class GatewayTools {
 		defs.add(new ToolDef("ask_user",
 				"Ask the user a clarifying question in a dialog and wait for the answer.",
 				schema(prop("question", "string", "The question", true)),
-				this::askUser));
+				asJob("ask_user", "question", this::askUser)));
+
+		if (jobs.enabled()) {
+			defs.add(new ToolDef("check_job",
+					"Get the state or the result of a call that the gateway answered early with a job id (because it took long, "
+							+ "e.g. while the user was reviewing it). Waits a while for the job to finish. Each result is returned only once.",
+					schema(prop("job_id", "string", "The job id from the gateway's early answer", true)),
+					this::checkJob));
+		}
 
 		return List.copyOf(defs);
+	}
+
+	/**
+	 * Lets a tool call be answered early with a job id when it takes long (see {@link Jobs}).
+	 *
+	 * @param summaryField argument that describes the call in status messages (e.g. the command)
+	 */
+	private ToolDef.Handler asJob(String tool, String summaryField, ToolDef.Handler handler) {
+		return a -> {
+			String server = a != null && a.hasNonNull("server") ? a.get("server").asText().trim() : defaultServer;
+			String detail = a != null && a.hasNonNull(summaryField) ? shorten(a.get(summaryField).asText()) : "";
+			String summary = tool + (tool.equals("ask_user") || server == null || server.isEmpty() ? "" : " on " + server)
+					+ (detail.isEmpty() ? "" : ": " + detail);
+			return jobs.run(tool, summary, handler, a);
+		};
+	}
+
+	// ---------- check_job ----------
+
+	private ToolResult checkJob(JsonNode a) throws Exception {
+		return jobs.check(requireString(a, "job_id"), jobs.respondAfter());
 	}
 
 	private ServerContext resolveServer(JsonNode a) {

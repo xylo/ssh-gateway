@@ -30,7 +30,11 @@ public record GatewayConfig(
 		List<String> extraRiskPatterns,
 		List<String> blockedCommandPatterns,
 		List<String> extraSensitiveWords,
-		String knownHostsFile) {
+		String knownHostsFile,
+		Integer asyncResponseSeconds) {
+
+	/** Default time (in seconds) after which a tool call that has not finished yet is answered with a job id. */
+	public static final int DEFAULT_ASYNC_RESPONSE_SECONDS = 90;
 
 	public static final List<String> DEFAULT_DENY_PATHS = List.of(
 			"**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/*.p12", "**/*.pfx", "**/*.jks", "**/*.kdbx",
@@ -54,6 +58,9 @@ public record GatewayConfig(
 		if (maxOutputBytes <= 0) maxOutputBytes = 1_000_000;
 		if (maxFileBytes <= 0) maxFileBytes = 512 * 1024;
 		if (bridgePort <= 0) bridgePort = 51823;
+		// Claude's tool timeout is about 2 minutes: answer with a job id before (0 = always wait for the result)
+		if (asyncResponseSeconds == null) asyncResponseSeconds = DEFAULT_ASYNC_RESPONSE_SECONDS;
+		if (asyncResponseSeconds < 0) asyncResponseSeconds = 0;
 		if (knownHostsFile != null && knownHostsFile.isBlank()) knownHostsFile = null;
 		denyPaths = denyPaths == null ? DEFAULT_DENY_PATHS : List.copyOf(denyPaths);
 		extraRiskPatterns = extraRiskPatterns == null ? List.of() : List.copyOf(extraRiskPatterns);

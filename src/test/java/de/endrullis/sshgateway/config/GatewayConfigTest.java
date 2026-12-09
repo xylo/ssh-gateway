@@ -53,6 +53,17 @@ class GatewayConfigTest {
 	}
 
 	@Test
+	void testAsyncResponseSeconds() throws IOException {
+		String servers = "\"servers\": {\"web\": {\"host\": \"web.example.org\", \"user\": \"deploy\"}}";
+		assertEquals(GatewayConfig.DEFAULT_ASYNC_RESPONSE_SECONDS,
+				OM.readValue("{" + servers + "}", GatewayConfig.class).asyncResponseSeconds());
+		assertEquals(60, OM.readValue("{" + servers + ", \"asyncResponseSeconds\": 60}", GatewayConfig.class).asyncResponseSeconds());
+		// 0 disables jobs
+		assertEquals(0, OM.readValue("{" + servers + ", \"asyncResponseSeconds\": 0}", GatewayConfig.class).asyncResponseSeconds());
+		assertEquals(0, OM.readValue("{" + servers + ", \"asyncResponseSeconds\": -5}", GatewayConfig.class).asyncResponseSeconds());
+	}
+
+	@Test
 	void testParseSingleServerInServersMap() throws IOException {
 		String json = """
 				{

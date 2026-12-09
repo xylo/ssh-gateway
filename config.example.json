@@ -17,5 +17,6 @@
   "ideaCommand": "idea",
   "defaultTimeoutSeconds": 120,
   "bridgePort": 51823,
+  "asyncResponseSeconds": 90,
   "extraSensitiveWords": ["tresor", "webhook"]
 }

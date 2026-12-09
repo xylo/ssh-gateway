@@ -26,6 +26,7 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -66,7 +67,8 @@ public final class UiMain {
 		}
 
 		try {
-			val gatewayTools = new GatewayTools(serverContexts, cfg.defaultServer(), review, runningCommands);
+			val gatewayTools = new GatewayTools(serverContexts, cfg.defaultServer(), review, runningCommands,
+					Duration.ofSeconds(cfg.asyncResponseSeconds()));
 			val defs = gatewayTools.definitions();
 			val instructions = GatewayTools.buildInstructions(cfg.servers(), cfg.defaultServer());
 

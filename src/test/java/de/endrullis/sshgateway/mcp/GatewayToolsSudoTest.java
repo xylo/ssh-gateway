@@ -28,6 +28,8 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -41,6 +43,7 @@ class GatewayToolsSudoTest {
 	private TestReviewService review;
 	private GatewayTools tools;
 	private RunningCommands runningCommands;
+	private ServerContext ctx;
 
 	static class TestSshConnection extends SshConnection {
 		record ExecCall(String command, int timeout, byte[] stdin) {}
@@ -184,7 +187,7 @@ class GatewayToolsSudoTest {
 		cfg = new GatewayConfig(
 				Map.of("testserver", serverCfg), "testserver", "idea",
 				30, 100_000, 100_000, 51823,
-				List.of(), List.of(), List.of(), List.of(), null
+				List.of(), List.of(), List.of(), List.of(), null, null
 		);
 
 		ssh = new TestSshConnection(serverCfg);
@@ -195,7 +198,7 @@ class GatewayToolsSudoTest {
 		RiskAnalyzer risk = new RiskAnalyzer(serverCfg.extraRiskPatterns(), policy.literalHints());
 		Backups backups = new Backups(backupsDir.toPath());
 
-		ServerContext ctx = new ServerContext("testserver", serverCfg, ssh, store, policy, risk, backups, audit, List.of());
+		ctx = new ServerContext("testserver", serverCfg, ssh, store, policy, risk, backups, audit, List.of());
 		runningCommands = new RunningCommands();
 		tools = new GatewayTools(Map.of("testserver", ctx), "testserver", review, runningCommands);
 	}
@@ -209,6 +212,57 @@ class GatewayToolsSudoTest {
 				.orElseThrow()
 				.handler()
 				.call(args);
+	}
+
+	private static ToolResult callTool(GatewayTools gTools, String name, ObjectNode args) throws Exception {
+		return gTools.definitions().stream()
+				.filter(t -> t.name().equals(name))
+				.findFirst()
+				.orElseThrow()
+				.handler()
+				.call(args);
+	}
+
+	@Test
+	void testCheckJobToolOnlyExistsWhenJobsAreEnabled() {
+		assertTrue(tools.definitions().stream().noneMatch(t -> t.name().equals("check_job")));
+		var withJobs = new GatewayTools(Map.of("testserver", ctx), "testserver", review, runningCommands, Duration.ofSeconds(90));
+		assertTrue(withJobs.definitions().stream().anyMatch(t -> t.name().equals("check_job")));
+	}
+
+	@Test
+	void testSlowApprovalIsAnsweredWithJobIdAndResultIsFetchedViaCheckJob() throws Exception {
+		var approve = new CountDownLatch(1);
+		var slowReview = new TestReviewService() {
+			@Override
+			public CommandDecision approveCommand(CommandRequest request) {
+				try {
+					approve.await();
+				} catch (InterruptedException e) {
+					throw new IllegalStateException(e);
+				}
+				return commandDecision;
+			}
+		};
+		var jobTools = new GatewayTools(Map.of("testserver", ctx), "testserver", slowReview, runningCommands, Duration.ofMillis(200));
+
+		ToolResult early = callRunCommand(jobTools, "uptime");
+		assertFalse(early.isError());
+		assertTrue(early.text().contains("awaiting_user"), early.text());
+		assertTrue(early.text().contains("run_command on testserver: uptime"), early.text());
+		assertTrue(ssh.calls.isEmpty(), "the command must not run before it is approved");
+		String jobId = JobsTest.jobId(early);
+
+		ObjectNode checkArgs = MAPPER.createObjectNode();
+		checkArgs.put("job_id", jobId);
+		ToolResult pending = callTool(jobTools, "check_job", checkArgs);
+		assertTrue(pending.text().contains("has not finished yet"), pending.text());
+
+		approve.countDown();
+		ToolResult result = callTool(jobTools, "check_job", checkArgs);
+		assertFalse(result.isError(), result.text());
+		assertTrue(result.text().contains("success output for: uptime"), result.text());
+		assertTrue(callTool(jobTools, "check_job", checkArgs).isError(), "a result is returned only once");
 	}
 
 	@Test

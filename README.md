@@ -96,6 +96,7 @@ Expected output: `ssh-gateway UI ready for ... / Waiting for bridge connections 
 | `extraSensitiveWords` | Per Server / Global | Additional words (literal, case-insensitive, also inside identifiers) highlighted in the output review dialog (output containing them is always reviewed) besides the built-in ones (`password`, `secret`, `token`, `geheim` …); global and server entries are combined |
 | `defaultTimeoutSeconds`, `maxOutputBytes`, `maxFileBytes` | Per Server / Global | Limits (default: 120 s / 1 MB / 512 KB); server values override global ones |
 | `bridgePort` | Global | Local port between UI and bridge (default `51823`, `127.0.0.1` only) |
+| `asyncResponseSeconds` | Global | If a tool call has not finished after this time (default `90`), Claude gets a job id and fetches the result later with `check_job` (avoids the client's fixed tool timeout of about 2 minutes); `0` = always wait for the result |
 
 Passwords don't belong in `config.json`:
 - Use `SSHGW_PASSWORD` or `SSHGW_PASSWORD_<SERVERNAME>` (e.g. `SSHGW_PASSWORD_DB`)
@@ -153,6 +154,11 @@ To stop Claude from going around the gateway, add this to the project's `.claude
 
 `MCP_TOOL_TIMEOUT` (milliseconds) prevents a tool call from timing out while you're still reviewing it. Check this
 value against the current Claude Code docs.
+
+Where the tool timeout cannot be raised (e.g. Claude Desktop), the gateway answers calls that take longer than
+`asyncResponseSeconds` (default 90 s) with a job id: the call keeps running (dialogs stay open), and Claude fetches the
+state (`awaiting_user`, `running`, `awaiting_output_review`) or the result with the `check_job` tool. Job ids are random
+tokens; results are returned only once and are discarded if not fetched within an hour.
 
 ## Behavior in detail
 
